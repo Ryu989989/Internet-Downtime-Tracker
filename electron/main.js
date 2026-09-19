@@ -390,6 +390,52 @@ function showDashboard() {
   mainWindow.focus();
 }
 
+function restartMonitoring() {
+  if (!monitor) return null;
+  try {
+    monitor.restart();
+  } catch (err) {
+    console.error("monitor restart failed", err);
+  }
+  try {
+    stopCustomMonitors();
+    hookCustomMonitors();
+  } catch (err) {
+    console.error("custom monitors restart failed", err);
+  }
+  try {
+    if (speedtestScheduler) {
+      speedtestScheduler.stopSpeedtestScheduler();
+      speedtestScheduler.startSpeedtestScheduler();
+    }
+  } catch (err) {
+    console.error("speedtest scheduler restart failed", err);
+  }
+  try {
+    if (tray) tray.setContextMenu(buildTrayMenu());
+  } catch (err) {
+    console.error("tray refresh failed", err);
+  }
+  return monitor.snapshot();
+}
+
+function relaunchApp() {
+  quitting = true;
+  try {
+    const execPath = autostart.resolvedExePath();
+    app.relaunch(process.env.PORTABLE_EXECUTABLE_FILE ? { execPath } : undefined);
+  } catch (err) {
+    console.error("relaunch failed", err);
+    try {
+      app.relaunch();
+    } catch (err2) {
+      console.error("relaunch fallback failed", err2);
+    }
+  }
+  // quit (not exit) so before-quit still flushes the DB.
+  app.quit();
+}
+
 function buildTrayMenu() {
   const paused = monitor ? monitor.state.paused : false;
   const autoOn = autostart.isEnabled();
@@ -433,6 +479,8 @@ function buildTrayMenu() {
         tray.setContextMenu(buildTrayMenu());
       },
     },
+    { label: "Restart monitoring", click: () => restartMonitoring() },
+    { label: "Restart app", click: () => relaunchApp() },
     { type: "separator" },
     {
       label: "Quit",
@@ -873,6 +921,11 @@ function registerIpc() {
     else monitor.resume();
     if (tray) tray.setContextMenu(buildTrayMenu());
     return { paused: !!monitor.state.paused };
+  });
+  safeHandle("api:monitor:restart", () => restartMonitoring());
+  safeHandle("api:app:restart", () => {
+    relaunchApp();
+    return { ok: true };
   });
   safeHandle("api:outages", (_e, params = {}) => {
     const rows = db.listOutages({

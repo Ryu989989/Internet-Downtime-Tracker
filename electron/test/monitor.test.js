@@ -1,6 +1,6 @@
 "use strict";
 
-const { describe, it, before, after } = require("node:test");
+const { describe, it, before, after, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
@@ -404,6 +404,89 @@ describe("monitor pause mid-probe", async () => {
     assert.ok(m.state.open_wan_id != null);
     assert.equal(n, 3);
     m.stop();
+  });
+});
+
+describe("monitor watchdog and restart", async () => {
+  let dir;
+  let db;
+  let monitor;
+
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "idt-wd-"));
+    db = await TrackerDb.open(path.join(dir, "tracker.db"));
+  });
+
+  afterEach(() => {
+    if (monitor) {
+      monitor.stop();
+      monitor = null;
+    }
+  });
+
+  after(() => {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("_scheduleNext survives db.getSettings throwing", () => {
+    monitor = new Monitor(db, { probeFn: async () => makeResult(true, true) });
+    const orig = db.getSettings.bind(db);
+    let threw = false;
+    db.getSettings = () => {
+      if (!threw) {
+        threw = true;
+        throw new Error("transient db");
+      }
+      return orig();
+    };
+    try {
+      monitor._stopped = false;
+      monitor._scheduleNext();
+      assert.ok(monitor._timer);
+    } finally {
+      db.getSettings = orig;
+    }
+  });
+
+  it("watchdog recovers a hung tick", async () => {
+    db.updateSettings({ poll_interval_s: 2 });
+    let calls = 0;
+    monitor = new Monitor(db, {
+      probeFn: () => {
+        calls += 1;
+        // First call hangs forever (stalled bootstrap); later calls are healthy.
+        if (calls === 1) return new Promise(() => {});
+        return Promise.resolve(makeResult(true, true));
+      },
+      watchdogIntervalMs: 20,
+      stallTimeoutMs: 50,
+    });
+    try {
+      monitor.start();
+      const deadline = Date.now() + 4500;
+      while (Date.now() < deadline && monitor.state.last_probe_at == null) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.ok(monitor.state.last_probe_at != null);
+      assert.ok(calls >= 2);
+    } finally {
+      db.updateSettings({ poll_interval_s: 5 });
+    }
+  });
+
+  it("restart() re-arms and clears suppress", () => {
+    monitor = new Monitor(db, { probeFn: async () => makeResult(true, true) });
+    monitor.start();
+    monitor.setProbeSuppress(true);
+    assert.equal(monitor.state.probe_suppressed, true);
+    const genBefore = monitor._probeGen;
+    monitor.restart();
+    assert.equal(monitor._stopped, false);
+    assert.equal(monitor.state.probe_suppressed, false);
+    assert.equal(monitor._suppressDepth, 0);
+    assert.ok(monitor._probeGen > genBefore);
+    monitor.stop();
   });
 });
 

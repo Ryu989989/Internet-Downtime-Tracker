@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("idt", {
   getSettings: () => ipcRenderer.invoke("api:settings"),
   updateSettings: (body) => ipcRenderer.invoke("api:settings:update", body),
   setPaused: (paused) => ipcRenderer.invoke("api:monitor:pause", !!paused),
+  restartMonitor: () => ipcRenderer.invoke("api:monitor:restart"),
+  restartApp: () => ipcRenderer.invoke("api:app:restart"),
   getOutages: (params) => ipcRenderer.invoke("api:outages", params || {}),
   updateOutageNotes: (id, notes) =>
     ipcRenderer.invoke("api:outages:notes", { id, notes }),

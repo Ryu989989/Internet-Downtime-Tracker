@@ -117,6 +117,17 @@ describe("UI hardening", () => {
     assert.doesNotMatch(js, /rssiToPct/);
   });
 
+  it("stale banner and settings expose restart controls", () => {
+    const html = fs.readFileSync(path.join(repoRoot, "web", "index.html"), "utf8");
+    assert.match(html, /id="staleRestartMonitor"/);
+    assert.match(html, /id="staleRestartApp"/);
+    assert.match(html, /id="settingsRestartMonitor"/);
+    assert.match(html, /id="settingsRestartApp"/);
+    const preload = fs.readFileSync(path.join(repoRoot, "electron", "preload.js"), "utf8");
+    assert.match(preload, /restartMonitor/);
+    assert.match(preload, /restartApp/);
+  });
+
   it("widget.html is loadFile-safe (no remote script)", () => {
     const html = fs.readFileSync(path.join(repoRoot, "web", "widget.html"), "utf8");
     assert.doesNotMatch(html, /<script[^>]+src=["']https?:/i);

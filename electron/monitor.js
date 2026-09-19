@@ -92,7 +92,7 @@ function buildAutoOutageNote(state, type) {
 }
 
 class Monitor {
-  constructor(db, { probeFn = null, onState = null, onOutage = null, onDegradation = null, tracerouteFn = null } = {}) {
+  constructor(db, { probeFn = null, onState = null, onOutage = null, onDegradation = null, tracerouteFn = null, watchdogIntervalMs = 10_000, stallTimeoutMs = 60_000 } = {}) {
     this.db = db;
     this.probeFn = probeFn || null;
     this.tracerouteFn = tracerouteFn || null;
@@ -143,11 +143,19 @@ class Monitor {
     this._degradeThreshold = 3;
     /** Traceroute already fired for this outage id to avoid loops. */
     this._tracerouteFired = new Set();
+    /** Last good poll interval — fallback when getSettings() throws. */
+    this._lastIntervalMs = 5000;
+    this._watchdogIntervalMs = watchdogIntervalMs;
+    this._stallTimeoutMs = stallTimeoutMs;
+    this._watchdog = null;
+    this._tickStartedAt = 0;
   }
 
   start() {
     if (!this._stopped) return;
     this._stopped = false;
+    this._watchdog = setInterval(() => this._checkStall(), this._watchdogIntervalMs);
+    this._watchdog.unref?.();
     this._bootstrap().finally(() => this._scheduleNext());
   }
 
@@ -157,6 +165,24 @@ class Monitor {
       clearTimeout(this._timer);
       this._timer = null;
     }
+    if (this._watchdog) {
+      clearInterval(this._watchdog);
+      this._watchdog = null;
+    }
+  }
+
+  restart() {
+    this.stop();
+    this._running = false;
+    this._probeGen += 1;
+    this._suppressDepth = 0;
+    this._suppressProbes = false;
+    this._suppressCooldownUntil = 0;
+    this.state.probe_suppressed = false;
+    this._resetFailStreaks();
+    this.state.paused = false;
+    this.start();
+    this._emit();
   }
 
   pause() {
@@ -508,15 +534,39 @@ class Monitor {
     }
   }
 
+  _checkStall() {
+    if (this._stopped) return;
+    if (this._running && Date.now() - this._tickStartedAt > this._stallTimeoutMs) {
+      console.error("monitor watchdog: tick hung, recovering");
+      this._running = false;
+      this._probeGen += 1;
+      this._scheduleNext();
+      return;
+    }
+    if (!this._running && !this._timer) {
+      console.error("monitor watchdog: loop dead, rescheduling");
+      this._scheduleNext();
+    }
+  }
+
   _scheduleNext() {
     if (this._stopped) return;
     if (this._timer) {
       clearTimeout(this._timer);
       this._timer = null;
     }
-    const settings = this.db.getSettings();
-    // Min 2s matches settings clamp; avoids timer storms under slow probes.
-    const interval = Math.max(2000, Number(settings.poll_interval_s ?? 5) * 1000);
+    let interval = this._lastIntervalMs;
+    try {
+      const settings = this.db.getSettings();
+      // Min 2s matches settings clamp; avoids timer storms under slow probes.
+      const next = Math.max(2000, Number(settings.poll_interval_s ?? 5) * 1000);
+      if (Number.isFinite(next)) {
+        interval = next;
+        this._lastIntervalMs = next;
+      }
+    } catch (err) {
+      console.error("scheduleNext settings read failed; using last interval", err);
+    }
     this._timer = setTimeout(() => this._tick(), interval);
   }
 
@@ -525,8 +575,15 @@ class Monitor {
     // Overlap: let the in-flight tick schedule the next one in `finally`.
     if (this._running) return;
     this._running = true;
+    this._tickStartedAt = Date.now();
     try {
-      const settings = this.db.getSettings();
+      let settings;
+      try {
+        settings = this.db.getSettings();
+      } catch (err) {
+        console.error("tick settings read failed; using defaults", err);
+        settings = { debounce_fail_count: 2 };
+      }
       const debounce = Number(settings.debounce_fail_count ?? 2);
       if (!this.state.paused && !this._suppressProbes) {
         try {

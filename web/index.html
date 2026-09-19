@@ -49,7 +49,11 @@
       </div>
 
       <div class="stale-banner" id="staleBanner" hidden>
-        Monitoring looks stalled. The last probe is older than expected. Check Pause or restart the app.
+        <span>Monitoring looks stalled. The last probe is older than expected.</span>
+        <span class="stale-actions">
+          <button type="button" id="staleRestartMonitor">Restart monitoring</button>
+          <button type="button" id="staleRestartApp">Restart app</button>
+        </span>
       </div>
 
       <div class="overview-top">
@@ -859,6 +863,11 @@
             <input type="checkbox" name="paused" id="settingsPaused" />
             <span class="check-text">Pause monitoring</span>
           </label>
+          <div class="settings-actions">
+            <button type="button" class="btn btn-secondary" id="settingsRestartMonitor">Restart monitoring</button>
+            <button type="button" class="btn btn-secondary" id="settingsRestartApp">Restart app</button>
+          </div>
+          <p class="field-hint">Restart monitoring re-arms the probe loop (resuming if paused), custom monitors and the speed-test scheduler without closing the window. Restart app relaunches the whole app.</p>
           <label class="check">
             <input type="checkbox" name="toast_alerts" />
             <span class="check-text">Windows toast alerts on outage open/close</span>

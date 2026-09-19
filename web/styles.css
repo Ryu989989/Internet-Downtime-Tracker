@@ -584,6 +584,36 @@ main {
   color: var(--amber);
   font-size: 0.88rem;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.stale-banner[hidden] {
+  display: none;
+}
+
+.stale-actions {
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+.stale-banner button {
+  appearance: none;
+  flex-shrink: 0;
+  border: 1px solid rgba(230, 180, 80, 0.5);
+  background: rgba(230, 180, 80, 0.12);
+  color: var(--amber);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+}
+
+.stale-banner button:hover {
+  background: rgba(230, 180, 80, 0.22);
 }
 
 .quality-strip {

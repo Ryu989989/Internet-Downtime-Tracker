@@ -557,6 +557,8 @@ async function api(path, opts) {
       const body = opts && opts.body ? JSON.parse(opts.body) : {};
       return window.idt.setPaused(!!body.paused);
     }
+    if (path === "/api/monitor/restart") return window.idt.restartMonitor();
+    if (path === "/api/app/restart") return window.idt.restartApp();
     if (path === "/api/export/outages") {
       const body = opts && opts.body ? JSON.parse(opts.body) : {};
       return window.idt.exportOutages(body);
@@ -5457,6 +5459,32 @@ function setupForms() {
   }
   const runBtn = $("#speedRunBtn");
   if (runBtn) runBtn.addEventListener("click", () => runSpeedTest());
+  for (const btn of [$("#staleRestartMonitor"), $("#settingsRestartMonitor")]) {
+    if (!btn) continue;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await api("/api/monitor/restart");
+      } catch (err) {
+        console.error("monitor restart failed", err);
+      } finally {
+        btn.disabled = false;
+      }
+      await refreshStatus();
+      await refreshSummary();
+    });
+  }
+  for (const btn of [$("#staleRestartApp"), $("#settingsRestartApp")]) {
+    if (!btn) continue;
+    btn.addEventListener("click", async () => {
+      if (!confirm("Restart Internet Downtime Tracker now?")) return;
+      try {
+        await api("/api/app/restart");
+      } catch (err) {
+        console.error("app restart failed", err);
+      }
+    });
+  }
   const cancelBtn = $("#speedCancelBtn");
   if (cancelBtn) {
     cancelBtn.addEventListener("click", async () => {
