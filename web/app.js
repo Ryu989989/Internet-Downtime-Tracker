@@ -567,17 +567,57 @@ async function api(path, opts) {
       const body = opts && opts.body ? JSON.parse(opts.body) : {};
       return window.idt.exportReport(body);
     }
+    if (path.startsWith("/api/traceroute/history")) {
+      const q = path.includes("?") ? new URLSearchParams(path.split("?")[1]) : new URLSearchParams();
+      const params = {};
+      if (q.get("target")) params.target = q.get("target");
+      if (q.get("from")) params.from = Number(q.get("from"));
+      if (q.get("to")) params.to = Number(q.get("to"));
+      if (q.get("limit")) params.limit = Number(q.get("limit"));
+      const fn = window.idt.tracerouteHistory;
+      if (typeof fn !== "function") return { hops: [], runs: [], rows: [], status: {} };
+      return fn(params);
+    }
+    if (path === "/api/traceroute/run-now") {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      const fn = window.idt.tracerouteRunNow;
+      if (typeof fn !== "function") return { ok: false, error: "not implemented" };
+      return fn(body);
+    }
+    if (path === "/api/heartbeat/status") {
+      const fn = window.idt.heartbeatStatus;
+      if (typeof fn !== "function") return { enabled: false };
+      return fn();
+    }
+    if (path === "/api/heartbeat/test") {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      const fn = window.idt.heartbeatTest;
+      if (typeof fn !== "function") return { ok: false, error: "not implemented" };
+      return fn(body);
+    }
     throw new Error(`unknown api ${path}`);
   }
   throw new Error("API unavailable");
 }
 
+const PILL_ICONS = {
+  ok: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="5"/><path d="M3.6 6.1 5.3 7.8 8.6 4.4"/></svg>',
+  down: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="6,1 11,6 6,11 1,6"/><path d="M4.3 4.3 7.7 7.7M7.7 4.3 4.3 7.7"/></svg>',
+  amber: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 1.4 11 10.2H1L6 1.4Z"/><path d="M6 4.6v2.6M6 8.8h.01"/></svg>',
+  unknown: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6" cy="6" r="5"/><path d="M3.8 6h4.4"/></svg>',
+};
+
+function renderPillContent(el, label, kind) {
+  const icon = PILL_ICONS[kind] || PILL_ICONS.unknown;
+  el.innerHTML = `<span class="pill-icon" aria-hidden="true">${icon}</span><span class="pill-text">${escapeHtml(label)}</span>`;
+}
+
 function setPill(el, label, ok) {
   if (!el) return;
-  el.textContent = label;
+  const kind = ok === true ? "ok" : ok === false ? "down" : "unknown";
+  renderPillContent(el, label, kind);
   const tip = el.classList.contains("has-tip") ? " has-tip" : "";
-  el.className =
-    "pill" + tip + " " + (ok === true ? "pill-ok" : ok === false ? "pill-down" : "pill-unknown");
+  el.className = "pill" + tip + " " + pillKindClass(kind);
 }
 
 function pillKindClass(kind) {
@@ -593,7 +633,7 @@ function paintLayerPills(s, extraClass) {
   const extra = extraClass ? extraClass + " " : "";
   const apply = (el, pill) => {
     if (!el || !pill) return;
-    el.textContent = pill.text;
+    renderPillContent(el, pill.text, pill.kind);
     el.className = `pill ${extra}${pillKindClass(pill.kind)}`.trim();
   };
   apply($("#pillLan"), pills.lan);
@@ -879,15 +919,20 @@ function setupTabs() {
     const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
     if (!keys.includes(e.key)) return;
     e.preventDefault();
-    const i = tabs.indexOf(document.activeElement);
+    const isSimple = document.documentElement.dataset.uiMode === "simple";
+    const visibleTabs = tabs.filter(
+      (b) => !(isSimple && b.getAttribute("data-advanced-only") === "true") && !b.hidden
+    );
+    if (!visibleTabs.length) return;
+    const i = visibleTabs.indexOf(document.activeElement);
     if (i < 0) return;
     let next = i;
-    if (e.key === "ArrowRight") next = (i + 1) % tabs.length;
-    if (e.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
+    if (e.key === "ArrowRight") next = (i + 1) % visibleTabs.length;
+    if (e.key === "ArrowLeft") next = (i - 1 + visibleTabs.length) % visibleTabs.length;
     if (e.key === "Home") next = 0;
-    if (e.key === "End") next = tabs.length - 1;
-    tabs[next].focus();
-    activateTab(tabs[next].dataset.tab);
+    if (e.key === "End") next = visibleTabs.length - 1;
+    visibleTabs[next].focus();
+    activateTab(visibleTabs[next].dataset.tab);
   });
 }
 
@@ -1347,7 +1392,8 @@ function buildSpeedTrendChart(tests) {
   const wrap = ctx.closest(".chart-wrap");
   if (wrap) wrap.classList.toggle("is-empty", !has);
   if (empty) {
-    empty.textContent = "No speed tests yet. Run a test to build history.";
+    const msg = empty.querySelector("p");
+    if (msg) msg.textContent = "No speed tests yet. Run a test to build history.";
     empty.hidden = has;
     empty.setAttribute("aria-hidden", has ? "true" : "false");
   }
@@ -1442,7 +1488,8 @@ function ensureSpeedTrend(tests) {
   const wrap = ctx.closest(".chart-wrap");
   if (wrap) wrap.classList.toggle("is-empty", !has);
   if (empty) {
-    empty.textContent = "No speed tests yet. Run a test to build history.";
+    const msg = empty.querySelector("p");
+    if (msg) msg.textContent = "No speed tests yet. Run a test to build history.";
     empty.hidden = has;
     empty.setAttribute("aria-hidden", has ? "true" : "false");
   }
@@ -1518,10 +1565,11 @@ function formatSnapshotBlock(label, snap) {
   return html;
 }
 
-function emptyStateHtml(cols, title, body) {
+function emptyStateHtml(cols, title, body, actionHtml = "") {
   return `<tr><td colspan="${cols}" class="empty-state">
     <p class="empty-state-title">${escapeHtml(title)}</p>
     <p class="empty-state-body">${escapeHtml(body)}</p>
+    ${actionHtml ? `<div class="empty-state-actions">${actionHtml}</div>` : ""}
   </td></tr>`;
 }
 
@@ -1530,6 +1578,7 @@ function renderOutageRows(tbody, rows, {
   editableNotes = false,
   emptyMsg = "No outages",
   emptyTitle = null,
+  emptyActionHtml = "",
   expandable = false,
 } = {}) {
   const now = Date.now() / 1000;
@@ -1538,7 +1587,8 @@ function renderOutageRows(tbody, rows, {
     tbody.innerHTML = emptyStateHtml(
       cols,
       emptyTitle || emptyMsg,
-      emptyTitle ? emptyMsg : "Try a wider range or clear filters."
+      emptyTitle ? emptyMsg : "Try a wider range or clear filters.",
+      emptyActionHtml
     );
     return;
   }
@@ -1548,9 +1598,14 @@ function renderOutageRows(tbody, rows, {
     const typ = safeOutageType(o.type);
     const snap = parseSnapshot(o.snapshot_json);
     const verdict = outageWifiVerdict(o, snap);
+    const hopCorr = o.hop_correlation || null;
+    const hopBadge = hopCorr
+      ? `<span class="hop-corr-badge" title="${escapeHtml(hopCorr.summary || "")}">Hop ${escapeHtml(String(hopCorr.first_failing_hop))} loss</span>`
+      : "";
     const hasSnap = !!(
-      snap &&
-      (snap.at_open || snap.at_close || snap.adapter || snap.lan_ok != null || snap.traceroute || snap.wifi_verdict)
+      hopCorr ||
+      (snap &&
+        (snap.at_open || snap.at_close || snap.adapter || snap.lan_ok != null || snap.traceroute || snap.wifi_verdict))
     );
     const notesCell = editableNotes
       ? `<td class="notes-cell">
@@ -1567,15 +1622,16 @@ function renderOutageRows(tbody, rows, {
     const detail = expandable && hasSnap
       ? `<tr class="snapshot-row" id="snapshot-${Number(o.id)}" hidden data-for="${Number(o.id)}">
           <td colspan="${cols}" class="snapshot-detail">
-            ${formatSnapshotBlock("Opened", snap)}
-            ${formatSnapshotBlock("Closed", snap)}
+            ${snap ? formatSnapshotBlock("Opened", snap) : ""}
+            ${snap ? formatSnapshotBlock("Closed", snap) : ""}
             ${verdict ? `<div><strong>Drop</strong> · ${escapeHtml(verdict.label || verdict.code)}${verdict.evidence && verdict.evidence.length ? ` · ${escapeHtml(verdict.evidence.join(" "))}` : ""}</div>` : ""}
+            ${hopCorr ? `<div><strong>Upstream traceroute</strong> · ${escapeHtml(hopCorr.summary || "")}</div>` : ""}
           </td>
         </tr>`
       : "";
     return `<tr class="${open ? "open-row" : ""}" data-outage-row="${Number(o.id)}">
       ${expandBtn}
-      <td class="type-${typ}">${escapeHtml(typ.toUpperCase())}${wifiVerdictBadgeHtml(verdict)}</td>
+      <td class="type-${typ}">${escapeHtml(typ.toUpperCase())}${wifiVerdictBadgeHtml(verdict)}${hopBadge}</td>
       <td>${fmtTs(o.started_at)}</td>
       ${showEnded ? `<td>${open ? "ongoing" : fmtTs(o.ended_at)}</td>` : ""}
       <td class="dur">${fmtDuration(dur)}${open ? "…" : ""}</td>
@@ -2313,6 +2369,7 @@ async function refreshHistory() {
       expandable: true,
       emptyTitle: "No outages",
       emptyMsg: "No outages in this range. Try widening From/To or clearing filters.",
+      emptyActionHtml: '<button type="button" class="btn btn-secondary btn-sm" data-trigger-click="historyReset">Reset to Last 7 days</button>',
     });
     if (meta) {
       const capped = rows.length >= HISTORY_ROW_LIMIT ? ` (showing first ${HISTORY_ROW_LIMIT})` : "";
@@ -2556,14 +2613,18 @@ function stopSniffPoll() {
 }
 
 function setConnView(view) {
-  const allowed = new Set(["devices", "connections", "usage", "topology", "sniffer", "scan"]);
+  const allowed = new Set(["devices", "connections", "usage", "topology", "traceroute", "sniffer", "scan"]);
   const prev = connView;
   connView = allowed.has(view) ? view : "devices";
+  if (document.documentElement.dataset.uiMode === "simple" && connView !== "devices") {
+    connView = "devices";
+  }
   const views = {
     devices: $("#devicesView"),
     connections: $("#connectionsView"),
     usage: $("#usageView"),
     topology: $("#topologyView"),
+    traceroute: $("#tracerouteView"),
     sniffer: $("#snifferView"),
     scan: $("#scanView"),
   };
@@ -2592,9 +2653,137 @@ function setConnView(view) {
     syncConnAutoRefresh();
   } else if (connView === "usage") refreshUsagePanel();
   else if (connView === "topology") refreshTopologyPanel();
+  else if (connView === "traceroute") refreshTraceroutePanel();
   else if (connView === "sniffer") refreshSnifferPanel();
   else if (connView === "scan") {
     /* idle until run */
+  }
+}
+
+let traceChartInst = null;
+const TRACE_HOP_COLORS = [
+  "#3ecf8e",
+  "#78add8",
+  "#e6b450",
+  "#f07178",
+  "#b392f0",
+  "#56d4dd",
+  "#f69d50",
+  "#8ddb8c",
+];
+
+async function refreshTraceroutePanel() {
+  const meta = $("#traceMeta");
+  const tbody = $("#traceHopsBody");
+  const emptyEl = $("#traceChartEmpty");
+  const canvas = $("#traceChart");
+  const targetInput = $("#traceTargetInput");
+  const rangeSel = $("#traceRangeSelect");
+  const hours = Number(rangeSel ? rangeSel.value : 24) || 24;
+  const now = Math.floor(Date.now() / 1000);
+  const from = now - hours * 3600;
+  const target = targetInput ? targetInput.value.trim() : "";
+  const params = new URLSearchParams({ from: String(from), to: String(now), limit: "4000" });
+  if (target) params.set("target", target);
+  if (meta) meta.textContent = "Loading...";
+  try {
+    const data = await api(`/api/traceroute/history?${params}`);
+    const hops = data.hops || [];
+    const runs = data.runs || [];
+    if (targetInput && !targetInput.value && data.target) {
+      targetInput.value = data.target;
+    }
+    if (meta) {
+      const sched = data.status && data.status.interval_min > 0
+        ? `Scheduled every ${data.status.interval_min} min`
+        : "Scheduled off (manual only)";
+      meta.textContent = `${runs.length} run${runs.length === 1 ? "" : "s"} · ${hops.length} hop${hops.length === 1 ? "" : "s"} · ${sched}`;
+    }
+    if (emptyEl) emptyEl.hidden = runs.length > 0;
+    if (canvas && typeof Chart !== "undefined") {
+      if (traceChartInst) {
+        traceChartInst.destroy();
+        traceChartInst = null;
+      }
+      if (runs.length > 0 && hops.length > 0) {
+        const labels = runs.map((t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        const topHops = hops.slice(0, 8);
+        const datasets = topHops.map((h, idx) => {
+          const byRun = new Map((h.series || []).map((p) => [p.run_at, p.timeout ? null : p.rtt_ms]));
+          const color = TRACE_HOP_COLORS[idx % TRACE_HOP_COLORS.length];
+          return {
+            label: `Hop ${h.hop} (${h.ip || "*"})`,
+            data: runs.map((t) => (byRun.has(t) ? byRun.get(t) : null)),
+            borderColor: color,
+            backgroundColor: color,
+            borderWidth: 1.75,
+            pointRadius: 2,
+            spanGaps: false,
+            tension: 0.2,
+          };
+        });
+        const tickColor = cssVar("--text", "#edf3f8");
+        const gridColor = cssVar("--border", "#2c3a4a");
+        traceChartInst = new Chart(canvas.getContext("2d"), {
+          type: "line",
+          data: { labels, datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: { display: true, position: "bottom", labels: { color: tickColor } },
+            },
+            scales: {
+              x: {
+                ticks: { color: tickColor },
+                grid: { color: gridColor },
+              },
+              y: {
+                beginAtZero: true,
+                ticks: { color: tickColor },
+                grid: { color: gridColor },
+                title: { display: true, text: "RTT (ms)", color: tickColor },
+              },
+            },
+          },
+        });
+      }
+    }
+    if (tbody) {
+      if (!hops.length) {
+        tbody.innerHTML = emptyStateHtml(
+          7,
+          "No traceroute hops recorded",
+          "Run a traceroute now or enable continuous traceroute in Settings.",
+          '<button type="button" class="btn btn-primary btn-sm" data-trigger-click="traceRunNowBtn">Run traceroute now</button>'
+        );
+      } else {
+        tbody.innerHTML = hops
+          .map((h) => {
+            const minMs = h.min_ms ?? h.min_rtt_ms;
+            const maxMs = h.max_ms ?? h.max_rtt_ms;
+            const avgMs = h.avg_ms ?? h.avg_rtt_ms;
+            const lastMs = h.last_ms ?? h.last_rtt_ms;
+            const minMax =
+              minMs != null && maxMs != null
+                ? `${escapeHtml(String(minMs))} / ${escapeHtml(String(maxMs))} ms`
+                : "-";
+            return `<tr>
+              <td>${escapeHtml(String(h.hop))}</td>
+              <td><code>${escapeHtml(String(h.ip || "*"))}</code></td>
+              <td>${escapeHtml(String(h.samples))}</td>
+              <td>${escapeHtml(String(h.loss_pct))}%</td>
+              <td>${avgMs != null ? `${escapeHtml(String(avgMs))} ms` : "-"}</td>
+              <td>${minMax}</td>
+              <td>${lastMs != null ? `${escapeHtml(String(lastMs))} ms` : "-"}</td>
+            </tr>`;
+          })
+          .join("");
+      }
+    }
+  } catch (err) {
+    if (meta) meta.textContent = "Failed to load traceroute history";
   }
 }
 
@@ -4880,7 +5069,10 @@ async function refreshSpeed() {
         statusEl.className = "muted";
       }
     }
-    $("#speedRunBtn").disabled = speedRunning || !st.available;
+    const runDisabled = speedRunning || !st.available;
+    $("#speedRunBtn").disabled = runDisabled;
+    const emptyRunBtn = trendEmpty?.querySelector('[data-trigger-click="speedRunBtn"]');
+    if (emptyRunBtn) emptyRunBtn.disabled = runDisabled;
     $("#speedInstallBtn").hidden = !!st.available;
   } catch (e) {
     if (!speedRunning) {
@@ -4896,12 +5088,15 @@ async function refreshSpeed() {
     }
     if (trendWrap) trendWrap.classList.add("is-empty");
     if (trendEmpty) {
-      trendEmpty.textContent = "Could not load throughput trend.";
+      const msg = trendEmpty.querySelector("p");
+      if (msg) msg.textContent = "Could not load throughput trend.";
       trendEmpty.hidden = false;
       trendEmpty.setAttribute("aria-hidden", "false");
     }
     hideChartTip();
     if (runBtn && !speedRunning) runBtn.disabled = false;
+    const emptyRunBtnErr = trendEmpty?.querySelector('[data-trigger-click="speedRunBtn"]');
+    if (emptyRunBtnErr && runBtn) emptyRunBtnErr.disabled = runBtn.disabled;
     if (installBtn) installBtn.disabled = false;
   } finally {
     if (table) table.removeAttribute("aria-busy");
@@ -4915,6 +5110,8 @@ async function runSpeedTest() {
   const runBtn = $("#speedRunBtn");
   const cancelBtn = $("#speedCancelBtn");
   runBtn.disabled = true;
+  const emptyRunBtn = $("#speedTrendEmpty")?.querySelector('[data-trigger-click="speedRunBtn"]');
+  if (emptyRunBtn) emptyRunBtn.disabled = true;
   cancelBtn.hidden = false;
   statusEl.textContent = "Running Ookla Speedtest... this can take about 20-60 seconds";
   statusEl.className = "muted";
@@ -4943,6 +5140,7 @@ async function runSpeedTest() {
     speedRunning = false;
     cancelBtn.hidden = true;
     runBtn.disabled = false;
+    if (emptyRunBtn) emptyRunBtn.disabled = false;
   }
 }
 
@@ -5231,12 +5429,20 @@ async function loadSettings() {
     "email_from",
     "email_to",
     "email_smtp_pass",
+    "traceroute_target",
+    "heartbeat_url",
+    "heartbeat_token",
+    "ui_mode",
+    "ui_theme",
   ];
   for (const k of strKeys) {
     if (form[k]) form[k].value = s[k] != null ? s[k] : "";
   }
   const numKeys = [
     "speedtest_interval_min",
+    "traceroute_interval_min",
+    "traceroute_retention_days",
+    "heartbeat_interval_min",
     "router_interval_s",
     "degradation_loss_pct",
     "degradation_latency_ms",
@@ -5248,6 +5454,8 @@ async function loadSettings() {
   for (const k of numKeys) {
     if (form[k]) form[k].value = s[k] != null ? s[k] : "";
   }
+  applyUiMode(s.ui_mode || "advanced");
+  applyUiTheme(s.ui_theme || "dark");
   if (form.email_smtp_port) {
     form.email_smtp_port.value = s.email_smtp_port || "587";
   }
@@ -5758,6 +5966,14 @@ function setupForms() {
       http_url: form.http_url.value.trim(),
       speedtest_interval_min: form.speedtest_interval_min ? Number(form.speedtest_interval_min.value) : 0,
       auto_traceroute_on_outage: !!(form.auto_traceroute_on_outage && form.auto_traceroute_on_outage.checked),
+      traceroute_interval_min: form.traceroute_interval_min ? Number(form.traceroute_interval_min.value) : 0,
+      traceroute_target: form.traceroute_target ? form.traceroute_target.value.trim() : "1.1.1.1",
+      traceroute_retention_days: form.traceroute_retention_days ? Number(form.traceroute_retention_days.value) : 14,
+      ui_mode: form.ui_mode ? form.ui_mode.value : "advanced",
+      ui_theme: form.ui_theme ? form.ui_theme.value : "dark",
+      heartbeat_url: form.heartbeat_url ? form.heartbeat_url.value.trim() : "",
+      heartbeat_interval_min: form.heartbeat_interval_min ? Number(form.heartbeat_interval_min.value) : 0,
+      heartbeat_token: form.heartbeat_token ? form.heartbeat_token.value.trim() : "",
       degradation_loss_pct: form.degradation_loss_pct ? Number(form.degradation_loss_pct.value) : 0,
       degradation_latency_ms: form.degradation_latency_ms ? Number(form.degradation_latency_ms.value) : 0,
       degradation_jitter_ms: form.degradation_jitter_ms ? Number(form.degradation_jitter_ms.value) : 0,
@@ -5785,6 +6001,8 @@ function setupForms() {
         body: JSON.stringify({ paused: !!form.paused.checked }),
       });
       if (form.autostart) form.autostart.checked = !!saved.autostart;
+      applyUiMode(saved.ui_mode || body.ui_mode || "advanced");
+      applyUiTheme(saved.ui_theme || body.ui_theme || "dark");
       const toolbarResolve = $("#connResolveDns");
       if (toolbarResolve) toolbarResolve.checked = !!saved.connections_resolve_dns;
       const hint = $("#autostartHint");
@@ -5825,9 +6043,216 @@ function defaultSystemLogsRange() {
   form.to.value = toLocalInputValue(now);
 }
 
+function applyUiMode(mode) {
+  const normalized = mode === "simple" ? "simple" : "advanced";
+  document.documentElement.dataset.uiMode = normalized;
+  try {
+    localStorage.setItem("idt-ui-mode", normalized);
+  } catch (_) { /* ignore */ }
+  $$("#uiModeToggle .mode-btn").forEach((btn) => {
+    const active = btn.getAttribute("data-ui-mode") === normalized;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  const sel = $("#settingsUiMode");
+  if (sel) sel.value = normalized;
+  if (normalized === "simple") {
+    const activeTab = $(".tab.active");
+    if (activeTab && activeTab.getAttribute("data-advanced-only") === "true") {
+      activateTab("overview");
+    }
+    if (typeof connView === "string" && connView !== "devices") {
+      setConnView("devices");
+    }
+  }
+}
+
+function applyUiTheme(theme) {
+  const normalized = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = normalized;
+  try {
+    localStorage.setItem("idt-ui-theme", normalized);
+  } catch (_) { /* ignore */ }
+  const btn = $("#uiThemeToggle");
+  if (btn) {
+    btn.textContent = normalized === "light" ? "Dark" : "Light";
+    btn.setAttribute("aria-label", normalized === "light" ? "Switch to dark theme" : "Switch to light theme");
+  }
+  const sel = $("#settingsUiTheme");
+  if (sel) sel.value = normalized;
+  if (typeof Chart !== "undefined") {
+    applyChartDefaults();
+    const tickColor = cssVar("--text", "#edf3f8");
+    const gridColor = cssVar("--border", "#2c3a4a");
+    for (const c of [traceChartInst, sparkChart, latencyChart, hourChart, dowChart, speedTrendChart]) {
+      if (!c) continue;
+      if (c.options?.plugins?.legend?.labels) c.options.plugins.legend.labels.color = tickColor;
+      if (c.options?.scales?.x) {
+        if (c.options.scales.x.ticks) c.options.scales.x.ticks.color = tickColor;
+        if (c.options.scales.x.grid) c.options.scales.x.grid.color = gridColor;
+      }
+      if (c.options?.scales?.y) {
+        if (c.options.scales.y.ticks) c.options.scales.y.ticks.color = tickColor;
+        if (c.options.scales.y.grid) c.options.scales.y.grid.color = gridColor;
+        if (c.options.scales.y.title) c.options.scales.y.title.color = tickColor;
+      }
+      try { c.update("none"); } catch (_) { /* ignore */ }
+    }
+  }
+}
+
+function setSettingsCategory(cat) {
+  const target = cat || "general";
+  $$("#settingsNav .settings-nav-btn").forEach((btn) => {
+    const active = btn.getAttribute("data-settings-cat") === target;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+  $$("#settingsForm fieldset[data-settings-cat]").forEach((fs) => {
+    fs.classList.toggle("settings-cat-active", fs.getAttribute("data-settings-cat") === target);
+  });
+}
+
+function setupDisplayControls() {
+  try {
+    const cachedMode = localStorage.getItem("idt-ui-mode");
+    const cachedTheme = localStorage.getItem("idt-ui-theme");
+    if (cachedMode) applyUiMode(cachedMode);
+    if (cachedTheme) applyUiTheme(cachedTheme);
+  } catch (_) { /* ignore */ }
+
+  $$("#uiModeToggle .mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.getAttribute("data-ui-mode") || "advanced";
+      applyUiMode(mode);
+      api("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ui_mode: mode }),
+      }).catch(() => {});
+    });
+  });
+
+  const themeBtn = $("#uiThemeToggle");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      applyUiTheme(next);
+      api("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ui_theme: next }),
+      }).catch(() => {});
+    });
+  }
+
+  $$("#settingsNav .settings-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setSettingsCategory(btn.getAttribute("data-settings-cat") || "general");
+    });
+  });
+
+  const histExportBtn = $("#historyExportReportBtn");
+  if (histExportBtn) {
+    histExportBtn.addEventListener("click", async () => {
+      const form = $("#historyFilters");
+      const meta = $("#historyMeta");
+      const fd = form ? new FormData(form) : null;
+      const from = fd ? localInputToTs(fd.get("from")) : null;
+      const to = fd ? localInputToTs(fd.get("to")) : null;
+      histExportBtn.disabled = true;
+      histExportBtn.setAttribute("aria-busy", "true");
+      if (meta) meta.textContent = "Generating ISP Evidence Report...";
+      try {
+        const res = await api("/api/export/report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ from, to }),
+        });
+        if (meta) meta.textContent = res.path ? "ISP Evidence Report opened" : "Report ready";
+      } catch (_) {
+        if (meta) meta.textContent = "ISP Evidence Report failed";
+      } finally {
+        histExportBtn.disabled = false;
+        histExportBtn.removeAttribute("aria-busy");
+      }
+    });
+  }
+
+  const runTraceNow = async () => {
+    const btn = $("#traceRunNowBtn");
+    const meta = $("#traceMeta");
+    const targetInput = $("#traceTargetInput");
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+    }
+    if (meta) meta.textContent = "Running traceroute...";
+    try {
+      const res = await api("/api/traceroute/run-now", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target: targetInput ? targetInput.value.trim() : "" }),
+      });
+      if (meta) meta.textContent = res && res.ok ? `Captured ${(res.hops || []).length} hops` : (res && res.error ? res.error : "Traceroute failed");
+      await refreshTraceroutePanel();
+    } catch (_) {
+      if (meta) meta.textContent = "Traceroute failed";
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+      }
+    }
+  };
+  const traceRunBtn = $("#traceRunNowBtn");
+  if (traceRunBtn) traceRunBtn.addEventListener("click", runTraceNow);
+  const traceEmptyBtn = $("#traceEmptyRunBtn");
+  if (traceEmptyBtn) traceEmptyBtn.addEventListener("click", runTraceNow);
+  const traceRefreshBtn = $("#traceRefreshBtn");
+  if (traceRefreshBtn) traceRefreshBtn.addEventListener("click", () => refreshTraceroutePanel());
+  const traceRangeSel = $("#traceRangeSelect");
+  if (traceRangeSel) traceRangeSel.addEventListener("change", () => refreshTraceroutePanel());
+
+  const hbBtn = $("#heartbeatTestBtn");
+  if (hbBtn) {
+    hbBtn.addEventListener("click", async () => {
+      const form = $("#settingsForm");
+      const msg = $("#heartbeatTestMsg");
+      hbBtn.disabled = true;
+      hbBtn.setAttribute("aria-busy", "true");
+      if (msg) msg.textContent = "Sending heartbeat...";
+      try {
+        const hbBody = {
+          url: form && form.heartbeat_url ? form.heartbeat_url.value.trim() : "",
+        };
+        const typedToken = form && form.heartbeat_token ? form.heartbeat_token.value.trim() : "";
+        if (typedToken) hbBody.token = typedToken;
+        const res = await api("/api/heartbeat/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(hbBody),
+        });
+        if (msg) {
+          msg.textContent = res && res.ok
+            ? `Delivered (HTTP ${res.status || 200})`
+            : `Failed: ${(res && res.error) || "check URL"}`;
+        }
+      } catch (_) {
+        if (msg) msg.textContent = "Heartbeat test failed";
+      } finally {
+        hbBtn.disabled = false;
+        hbBtn.removeAttribute("aria-busy");
+      }
+    });
+  }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   setupTabs();
   setupForms();
+  setupDisplayControls();
   setupConnectionsPanel();
   setupTipDismiss();
   setupTooltips();
@@ -5835,10 +6260,19 @@ document.addEventListener("DOMContentLoaded", async () => {
   defaultHistoryRange();
   defaultSystemLogsRange();
   document.addEventListener("click", (ev) => {
+    const triggerEl = ev.target && ev.target.closest && ev.target.closest("[data-trigger-click]");
+    if (triggerEl && document.body.contains(triggerEl)) {
+      const targetId = triggerEl.getAttribute("data-trigger-click");
+      const targetBtn = targetId ? document.getElementById(targetId) : null;
+      if (targetBtn) targetBtn.click();
+      return;
+    }
     const el = ev.target && ev.target.closest && ev.target.closest("[data-goto-tab]");
     if (!el || !document.body.contains(el)) return;
     const tab = el.getAttribute("data-goto-tab");
+    const settingsCat = el.getAttribute("data-settings-goto");
     if (tab) activateTab(tab, { focusPanel: true });
+    if (tab === "settings" && settingsCat) setSettingsCategory(settingsCat);
   });
   if (window.idt && typeof window.idt.onStatusUpdate === "function") {
     window.idt.onStatusUpdate((s) => paintStatus(s));

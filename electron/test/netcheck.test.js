@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const dns = require("node:dns");
 const {
   tcpConnect,
@@ -130,10 +131,16 @@ describe("checkHttp certDays", () => {
         ca,
         rejectUnauthorized: false,
       });
+      const expectedDays = Math.floor(
+        (Date.parse(new crypto.X509Certificate(ca).validTo) - Date.now()) / 86_400_000
+      );
       assert.equal(ok, true);
       assert.equal(typeof lat, "number");
       assert.equal(typeof certDays, "number");
-      assert.ok(certDays >= 60 && certDays <= 120, `certDays=${certDays}`);
+      assert.ok(
+        Math.abs(certDays - expectedDays) <= 1,
+        `certDays=${certDays} expected~=${expectedDays}`
+      );
     } finally {
       server.close();
     }
@@ -227,10 +234,16 @@ describe("probe http_cert_days", () => {
           dnsResolver: "127.0.0.1",
           httpUrl: `https://127.0.0.1:${port}/`,
         });
+        const expectedDays = Math.floor(
+          (Date.parse(new crypto.X509Certificate(ca).validTo) - Date.now()) / 86_400_000
+        );
         assert.equal(up.lan_ok, true);
         assert.equal(up.http_ok, true);
         assert.equal(typeof up.http_cert_days, "number");
-        assert.ok(up.http_cert_days >= 60 && up.http_cert_days <= 120, `http_cert_days=${up.http_cert_days}`);
+        assert.ok(
+          Math.abs(up.http_cert_days - expectedDays) <= 1,
+          `http_cert_days=${up.http_cert_days} expected~=${expectedDays}`
+        );
         assert.equal(httpN, 0);
         assert.equal(httpsN, 1);
       } finally {

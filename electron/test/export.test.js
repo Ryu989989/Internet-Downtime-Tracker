@@ -6,6 +6,7 @@ const {
   outagesToCsv,
   buildEvidenceCsv,
   buildHtmlReport,
+  buildIspEvidenceReport,
   uptimePct,
 } = require("../export");
 const { classifyDomain, parseWanTargets, checkDns, checkHttp } = require("../netcheck");
@@ -151,5 +152,59 @@ describe("export CSV / HTML", () => {
       },
     ]);
     assert.match(csv, /"line1, ""quoted""\nline2"/);
+  });
+
+  it("ISP evidence report bundles outages, per-hop traceroute, speed tests, and system-log gaps", () => {
+    const html = buildIspEvidenceReport({
+      now: 1_700_010_000,
+      fromTs: 1_700_000_000,
+      toTs: 1_700_010_000,
+      tracerouteTarget: "1.1.1.1",
+      summary: { windows: {}, longest: [], provider: { isp: "FiberCo", server_name: "Metro", ping_ms: 8.5 } },
+      outages: [
+        {
+          id: 5,
+          type: "wan",
+          started_at: 1_700_001_000,
+          ended_at: 1_700_001_120,
+          duration_ms: 120000,
+          notes: "WAN drop",
+          hop_correlation: { matched: true, summary: "Hop 2+ anomaly near outage: hop 2 (10.1.0.1)" },
+        },
+      ],
+      tracerouteHops: [
+        { run_at: 1_700_001_030, hop: 1, ip: "192.168.1.1", rtt_ms: 1.1, timeout: 0 },
+        { run_at: 1_700_001_030, hop: 2, ip: "10.1.0.1", rtt_ms: null, timeout: 1 },
+        { run_at: 1_700_002_030, hop: 2, ip: "10.1.0.1", rtt_ms: 14.2, timeout: 0 },
+      ],
+      speedTests: [
+        {
+          tested_at: 1_700_005_000,
+          download_mbps: 450.5,
+          upload_mbps: 110.2,
+          ping_ms: 9.4,
+          packet_loss: 0.2,
+          isp: "FiberCo",
+          server_name: "Metro",
+        },
+      ],
+      systemLogGaps: [
+        {
+          started_at: 1_700_003_000,
+          ended_at: 1_700_003_045,
+          duration_ms: 45000,
+          reason: "NIC link down <script>",
+        },
+      ],
+    });
+    assert.match(html, /ISP Evidence Report/);
+    assert.match(html, /Per-hop traceroute summary \(1\.1\.1\.1\)/);
+    assert.match(html, /10\.1\.0\.1/);
+    assert.match(html, /50%/);
+    assert.match(html, /450\.5/);
+    assert.match(html, /System-log gaps \(1, OS-inferred\)/);
+    assert.match(html, /NIC link down &lt;script&gt;/);
+    assert.match(html, /Hop 2\+ anomaly near outage/);
+    assert.match(html, /window\.print\(\)/);
   });
 });

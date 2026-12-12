@@ -79,6 +79,14 @@ const DEFAULT_SETTINGS = {
   router_secrets_json: "{}",
   speedtest_interval_min: 0,
   auto_traceroute_on_outage: false,
+  traceroute_interval_min: 0,
+  traceroute_target: "1.1.1.1",
+  traceroute_retention_days: 14,
+  ui_mode: "advanced",
+  ui_theme: "dark",
+  heartbeat_url: "",
+  heartbeat_interval_min: 0,
+  heartbeat_token: "",
   degradation_loss_pct: 0,
   degradation_latency_ms: 0,
   degradation_jitter_ms: 0,
@@ -111,6 +119,9 @@ const SETTINGS_BOUNDS = {
   lan_discovery_interval_min: { min: 5, max: 1440 },
   router_interval_s: { min: 15, max: 300 },
   speedtest_interval_min: { min: 0, max: 10080 },
+  traceroute_interval_min: { min: 0, max: 1440 },
+  traceroute_retention_days: { min: 1, max: 365 },
+  heartbeat_interval_min: { min: 0, max: 1440 },
   degradation_loss_pct: { min: 0, max: 100 },
   degradation_latency_ms: { min: 0, max: 30000 },
   degradation_jitter_ms: { min: 0, max: 30000 },
@@ -186,6 +197,8 @@ const STRING_SETTINGS_MAX = {
   email_smtp_pass: 256,
   email_from: 256,
   email_to: 256,
+  heartbeat_url: 2000,
+  heartbeat_token: 256,
 };
 
 const OUTAGE_TYPES = new Set(["lan", "wan", "dns", "http"]);
@@ -199,6 +212,7 @@ const SECRET_SETTINGS = new Set([
   "influx_token",
   "es_api_key",
   "http_api_token",
+  "heartbeat_token",
 ]);
 
 const ROUTER_TARGETS_CAP = 4;
@@ -598,11 +612,27 @@ function normalizeSettingValue(key, value) {
   if (key === "widget_x" || key === "widget_y") {
     return normalizeWidgetCoord(value);
   }
-  if (key === "router_webhook_url") {
+  if (key === "router_webhook_url" || key === "heartbeat_url") {
     if (value == null || value === "") return "";
     const s = String(value).trim();
-    if (s.length > STRING_SETTINGS_MAX.router_webhook_url) return null;
+    if (s.length > STRING_SETTINGS_MAX[key]) return null;
     return normalizeWebhookUrl(s) || null;
+  }
+  if (key === "traceroute_target") {
+    const s = String(value == null ? "" : value).trim();
+    if (!s) return "1.1.1.1";
+    if (s.length > 253 || /[\s/\\]/.test(s) || isBlockedProbeHost(s)) return null;
+    return s;
+  }
+  if (key === "ui_mode") {
+    const s = String(value == null ? "" : value).trim().toLowerCase();
+    if (s === "simple" || s === "advanced") return s;
+    return null;
+  }
+  if (key === "ui_theme") {
+    const s = String(value == null ? "" : value).trim().toLowerCase();
+    if (s === "dark" || s === "light" || s === "system") return s;
+    return null;
   }
   if (key === "router_vendor") {
     const s = String(value == null ? "" : value).trim().toLowerCase();
@@ -641,6 +671,9 @@ function normalizeSettingValue(key, value) {
   }
   if (
     key === "speedtest_interval_min" ||
+    key === "traceroute_interval_min" ||
+    key === "traceroute_retention_days" ||
+    key === "heartbeat_interval_min" ||
     key === "widget_fill_pct" ||
     key === "widget_width" ||
     key === "widget_height"
@@ -1321,6 +1354,18 @@ class TrackerDb {
         notes TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_degradation_started ON degradation_windows(started_at);
+
+      CREATE TABLE IF NOT EXISTS traceroute_hops (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_at REAL NOT NULL,
+        target TEXT NOT NULL,
+        hop INTEGER NOT NULL,
+        ip TEXT,
+        rtt_ms REAL,
+        timeout INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_traceroute_hops_target_at ON traceroute_hops(target, run_at);
+      CREATE INDEX IF NOT EXISTS idx_traceroute_hops_at ON traceroute_hops(run_at);
     `);
     this._migrateSchema();
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
@@ -2053,15 +2098,15 @@ class TrackerDb {
        ORDER BY started_at ASC LIMIT 1`
     );
     const firstProbe = this._get("SELECT MIN(timestamp) AS t FROM probes");
+    const firstOutage = this._get("SELECT MIN(started_at) AS t FROM outages");
+    const historyEarliest = [firstProbe?.t, firstOutage?.t]
+      .map((v) => (v != null ? Number(v) : null))
+      .filter((v) => v != null && Number.isFinite(v));
+    const historyStart = historyEarliest.length ? Math.min(...historyEarliest) : null;
 
     // Cap streak to the observation clock (MIN first probe / first outage).
     // Session `started_at` is not history — callers must not pass process start.
-    const observeStart =
-      observeSince != null
-        ? observeSince
-        : firstProbe && firstProbe.t != null
-          ? firstProbe.t
-          : null;
+    const observeStart = observeSince != null ? observeSince : historyStart;
 
     let uptimeStreakS = 0.0;
     let inOutage = false;
@@ -2503,6 +2548,69 @@ class TrackerDb {
   listRouterActions({ limit = 50 } = {}) {
     const lim = Math.min(500, Math.max(1, Math.trunc(Number(limit)) || 50));
     return this._all(`SELECT * FROM router_actions ORDER BY at DESC LIMIT ${lim}`);
+  }
+
+  insertTracerouteRun({ run_at = null, target, hops = [] } = {}) {
+    const tgt = String(target || "").trim().slice(0, 253);
+    if (!tgt || !Array.isArray(hops) || hops.length === 0) return 0;
+    const at = run_at != null && Number.isFinite(Number(run_at)) ? Number(run_at) : Date.now() / 1000;
+    let count = 0;
+    for (const h of hops) {
+      if (!h || typeof h !== "object") continue;
+      const hopNum = Math.trunc(Number(h.hop));
+      if (!Number.isFinite(hopNum) || hopNum < 1 || hopNum > 64) continue;
+      const ip = h.ip != null && String(h.ip).trim() !== "" ? String(h.ip).trim().slice(0, 64) : null;
+      const rtt = h.rtt_ms != null && Number.isFinite(Number(h.rtt_ms)) ? Number(h.rtt_ms) : null;
+      const timeout = h.timeout ? 1 : 0;
+      this._run(
+        `INSERT INTO traceroute_hops (run_at, target, hop, ip, rtt_ms, timeout)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [at, tgt, hopNum, ip, rtt, timeout]
+      );
+      count += 1;
+    }
+    if (count > 0) this._persist();
+    return count;
+  }
+
+  listTracerouteHops({ target = null, fromTs = null, toTs = null, limit = 5000 } = {}) {
+    const clauses = [];
+    const params = [];
+    if (target != null && String(target).trim() !== "") {
+      clauses.push("target = ?");
+      params.push(String(target).trim());
+    }
+    if (fromTs != null && Number.isFinite(Number(fromTs))) {
+      clauses.push("run_at >= ?");
+      params.push(Number(fromTs));
+    }
+    if (toTs != null && Number.isFinite(Number(toTs))) {
+      clauses.push("run_at <= ?");
+      params.push(Number(toTs));
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const lim = Math.min(20000, Math.max(1, Math.trunc(Number(limit)) || 5000));
+    return this._all(
+      `SELECT id, run_at, target, hop, ip, rtt_ms, timeout
+       FROM (
+         SELECT id, run_at, target, hop, ip, rtt_ms, timeout
+         FROM traceroute_hops ${where}
+         ORDER BY run_at DESC, hop DESC
+         LIMIT ${lim}
+       )
+       ORDER BY run_at ASC, hop ASC`,
+      params
+    );
+  }
+
+  pruneTracerouteHops(retentionDays = null) {
+    const days =
+      retentionDays != null
+        ? Math.max(1, Number(retentionDays) || 14)
+        : Number(this.getSettings().traceroute_retention_days || 14);
+    const cutoff = Date.now() / 1000 - days * 86400;
+    this._run("DELETE FROM traceroute_hops WHERE run_at < ?", [cutoff]);
+    this._persist();
   }
 }
 

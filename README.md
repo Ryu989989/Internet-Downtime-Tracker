@@ -29,8 +29,12 @@ Cross-platform **Electron** tray app that monitors **LAN** (router/gateway), **W
 |------------|-----------|-------|
 | **Devices** — neighbor cache, OUI, category, alias/notes, WOL, CSV/JSON; ping/traceroute on-demand | None (default on) | **Not** a complete network map. Opt-in new-device toast. Ping/traceroute are Devices row actions — not on the probe tick. |
 | **Connections** — live TCP/UDP by process + adapter RX/TX Mbps | None (works without admin) | Snapshot while the app runs. Reverse-DNS (`connections_resolve_dns`) default **off**. **Not** per-app bytes; not billing-grade. |
-| **Usage** — per-app download/upload rates, hourly/daily rollups, CSV export, ignore list | Elevated `.NET` ETW helper still required (UAC opt-in) | **Windows-only**. Electron stays unelevated. Named-pipe bridge. Local DB tables `usage_*`. |
-| **Control** — usage alerts, data caps, Firewall block/unblock by exe | Master toggle **off** + elevated helper | **Windows-only**. Windows Firewall only. No WinDivert/throttle. |
+| **Usage** — per-app download/upload rates, hourly/daily rollups, CSV export, ignore list | Elevated ETW helper (UAC opt-in; Rust `idt-helper-rs` preferred, `.NET` fallback) | **Windows-only**. Electron stays unelevated. Named-pipe bridge (`usage-bridge.js`) prefers `idt-helper-rs.exe` when present and falls back to `IdtUsageHelper.exe`. Local DB tables `usage_*`. |
+| **Control** — usage alerts, data caps, Firewall block/unblock by exe | Master toggle **off** + elevated helper | **Windows-only**. Windows Firewall only (`IDT Block <hash>`). No WinDivert/throttle. |
+| **Continuous traceroute** — scheduled per-hop latency/loss + WAN correlation | None (default off; configurable interval) | Stores per-hop runs in SQLite `traceroute_hops`. Network > Traceroute renders a Chart.js per-hop timeline; History flags hop-2+ failures correlated with WAN outages. |
+| **ISP evidence report** — one-click HTML / Print-to-PDF bundle | None | Bundles date-ranged outages (with hop correlation), per-hop traceroute summary, speed tests, and Windows Event Log gaps into a printable report from Overview or History. |
+| **External heartbeat** — dead-man-switch check-in POST | Opt-in URL + optional bearer token | Periodically POSTs compact status JSON so an external receiver detects total local power/ISP loss. See [`docs/external-heartbeat-worker.md`](docs/external-heartbeat-worker.md). |
+| **Dashboard UX** — Simple/Advanced mode, Light/Dark theme, two-pane Settings | None | Simple mode hides Patterns, Monitors, and advanced Network sub-views. Status pills encode state with icons, shapes, and text (not color-only). |
 | **Router poll** — ASUSWRT, Nighthawk/Orbi, UniFi, Omada | Opt-in; unofficial | Cap **4** enabled targets. Per-client RF + router CPU/WAN — **not** a complete RF map. Dual-vendor clients merge **by MAC** (latest RF on `lan_devices`; history keeps both sources). Host NIC series (SSID/BSSID/band/channel/signal, `netsh`/`iw`) **always** recorded while this PC is on Wi-Fi (~30s), even if router poll is off. ASUS: nonce login + `appGet.cgi`. Nighthawk/Orbi: SOAP `/soap/server_sa/` — port **5000** then **80** unless set; missing methods **404** (skip). UniFi: local OS API key (`X-API-KEY`) or cookie fallback; RFC1918/`.local`. Omada: controller HTTPS (often `:8043`). Merlin/ASUS SSH **chanim** is key-only OpenSSH (`BatchMode=yes`); no password SSH. ISP-locked/app-only firmware may disable SOAP. |
 | **Wi-Fi RSSI alerts** — `wifi_weak` toast + notify | Opt-in `wifi_alerts_json` | Debounced weak streak (dBm else %). Empty `macs` = all Wi-Fi clients + this PC `host_nic`. Quiet hours honored. **Not** an outage type. |
 | **Wi-Fi drop chronicle** — roam / disconnect / sleep vs ISP | None (Windows Event Log + host NIC) | Correlates WLAN-AutoConfig + Kernel-Power with LAN outages and optional router `wan_ok`. Verdict on Overview/History. **Not** an outage type. Sleep is labeled sleep. Windows Signal % is never converted to dBm. |
@@ -44,10 +48,15 @@ Cross-platform **Electron** tray app that monitors **LAN** (router/gateway), **W
 | **Influx / ES push** | Opt-in tokens | Outbound only. |
 | **Prometheus `/metrics` + HTTP API** | Opt-in | **127.0.0.1 only**; scrape `http://127.0.0.1:9108/metrics`. Import [`grafana/idt-router-poll.json`](grafana/idt-router-poll.json) (Prometheus datasource) for router CPU/WAN, Wi-Fi RSSI (online, max 50), chanim idle. API requires token. No embedded Grafana/Docker. |
 
-Build the helper (once) before enabling Usage:
+Build either the native Rust helper (preferred when present) or the .NET fallback before enabling Usage:
 
 ```powershell
-cd helper\IdtUsageHelper
+# Preferred: native Rust helper (windows-rs)
+cd helper\idt-helper-rs
+cargo build --release
+
+# Fallback: .NET helper
+cd ..\IdtUsageHelper
 dotnet publish -c Release -o publish
 ```
 
@@ -148,8 +157,9 @@ Output under `dist/`:
 ## Layout
 
 ```
-electron/     main, preload, db, monitor, netcheck, system-logs, connections, usage-bridge, usage-control, speedtest, autostart, icons
-helper/       IdtUsageHelper (.NET elevated ETW + Firewall helper)
+electron/     main, preload, db, monitor, netcheck, traceroute, heartbeat, export, system-logs, connections, usage-bridge, usage-control, speedtest, autostart, icons
+helper/       idt-helper-rs (Rust elevated ETW + Firewall helper, preferred) & IdtUsageHelper (.NET fallback)
+docs/         architecture notes & external-heartbeat-worker.md (Cloudflare Worker receiver)
 web/          dashboard (Chart.js vendored)
 src/          archived Python implementation (not used for normal runs)
 package.json  Electron + electron-builder
@@ -159,7 +169,7 @@ package.json  Electron + electron-builder
 
 SQLite file: `%LOCALAPPDATA%\InternetDowntimeTracker\tracker.db` on Windows, `~/Library/Application Support/InternetDowntimeTracker/tracker.db` on macOS, or `~/.config/InternetDowntimeTracker/tracker.db` (or `$XDG_CONFIG_HOME`) on Linux.
 
-Schema matches the Python app (`outages`, `probes`, `settings`) plus `speed_tests` for Ookla history, `snapshot_json` on outages, `monitor_checks` for custom monitor history, `degradation_windows` for degradation history, and optional `usage_apps` / `usage_hourly` / `usage_daily` / `usage_alert_state` when Usage is enabled. Existing DBs are reused as-is. The `port` setting remains in the DB for compatibility but is unused (Electron loads the UI with `loadFile` + IPC).
+Schema matches the Python app (`outages`, `probes`, `settings`) plus `speed_tests` for Ookla history, `snapshot_json` on outages, `traceroute_hops` for continuous per-hop traceroute history, `monitor_checks` for custom monitor history, `degradation_windows` for degradation history, and optional `usage_apps` / `usage_hourly` / `usage_daily` / `usage_alert_state` when Usage is enabled. Existing DBs are reused as-is. The `port` setting remains in the DB for compatibility but is unused (Electron loads the UI with `loadFile` + IPC).
 
 Persistence uses **sql.js** (WASM SQLite) writing the same `.db` file format so Python-era data continues to work. Quit the Python app before switching; if `tracker.db-wal` exists, leave the Python process exit cleanly so SQLite checkpoints first.
 
