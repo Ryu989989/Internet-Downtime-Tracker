@@ -100,7 +100,7 @@ function postJsonRaw(urlStr, payload, { token = "", timeoutMs = 6000 } = {}) {
 
 async function sendHeartbeat({ url, token = "", snapshot = null, timeoutMs = 6000 } = {}) {
   const safeUrl = normalizeWebhookUrl(String(url || "").trim());
-  if (!safeUrl) {
+  if (!safeUrl || !safeUrl.toLowerCase().startsWith("https://")) {
     return { ok: false, status: 0, error: "Invalid or blocked heartbeat URL (HTTPS required)" };
   }
   const payload = buildHeartbeatPayload({ snapshot });
@@ -124,8 +124,15 @@ function createHeartbeatScheduler({ db, monitor = null } = {}) {
   async function sendNow(overrides = {}) {
     if (inFlight) return { ok: false, status: 0, error: "Heartbeat already in flight" };
     const s = db ? db.getSettings() : {};
-    const url = overrides.url != null ? overrides.url : s.heartbeat_url;
-    const token = overrides.token != null ? overrides.token : s.heartbeat_token;
+    const savedUrl = String(s.heartbeat_url || "").trim();
+    const hasUrlOverride = overrides.url != null && String(overrides.url).trim() !== "";
+    const url = hasUrlOverride ? String(overrides.url).trim() : savedUrl;
+    const explicitToken =
+      overrides.token != null && String(overrides.token).trim() !== ""
+        ? String(overrides.token).trim()
+        : null;
+    const sameReceiver = !hasUrlOverride || (savedUrl !== "" && url === savedUrl);
+    const token = explicitToken != null ? explicitToken : sameReceiver ? s.heartbeat_token : "";
     const snap = monitor && typeof monitor.snapshot === "function" ? monitor.snapshot() : null;
     inFlight = true;
     try {

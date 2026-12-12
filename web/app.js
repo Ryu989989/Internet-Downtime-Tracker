@@ -6180,13 +6180,15 @@ function setupDisplayControls() {
       hbBtn.setAttribute("aria-busy", "true");
       if (msg) msg.textContent = "Sending heartbeat...";
       try {
+        const hbBody = {
+          url: form && form.heartbeat_url ? form.heartbeat_url.value.trim() : "",
+        };
+        const typedToken = form && form.heartbeat_token ? form.heartbeat_token.value.trim() : "";
+        if (typedToken) hbBody.token = typedToken;
         const res = await api("/api/heartbeat/test", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            url: form && form.heartbeat_url ? form.heartbeat_url.value.trim() : "",
-            token: form && form.heartbeat_token ? form.heartbeat_token.value.trim() : "",
-          }),
+          body: JSON.stringify(hbBody),
         });
         if (msg) {
           msg.textContent = res && res.ok

@@ -45,6 +45,10 @@ describe("external heartbeat", () => {
     const badPublicHttp = await sendHeartbeat({ url: "http://example.com/hook" });
     assert.equal(badPublicHttp.ok, false);
 
+    const badPrivateHttp = await sendHeartbeat({ url: "http://192.168.1.50:8080/hook", token: "secret" });
+    assert.equal(badPrivateHttp.ok, false);
+    assert.match(badPrivateHttp.error, /HTTPS/i);
+
     let captured = null;
     setPostForTest((url, payload, opts) => {
       captured = { url, payload, opts };
@@ -84,10 +88,20 @@ describe("external heartbeat", () => {
       assert.equal(pub.heartbeat_token, "");
       assert.equal(db.getSettings().heartbeat_token, "top-secret-token");
 
-      setPostForTest(() => ({ ok: true, status: 204, error: null }));
-      const res = await sched.sendNow();
+      let lastOpts = null;
+      setPostForTest((_u, _p, opts) => {
+        lastOpts = opts;
+        return { ok: true, status: 204, error: null };
+      });
+      const res = await sched.sendNow({ url: "https://heartbeat.example.com/ping" });
       assert.equal(res.ok, true);
+      assert.equal(lastOpts.token, "top-secret-token");
       assert.equal(sched.status().last_ok, true);
+
+      // Changing receiver URL without typing a new token must NOT leak the stored token.
+      const resOther = await sched.sendNow({ url: "https://other-receiver.example.com/ping" });
+      assert.equal(resOther.ok, true);
+      assert.equal(lastOpts.token, "");
 
       sched.start();
       assert.equal(sched.status().active, true);
