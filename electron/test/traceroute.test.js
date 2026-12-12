@@ -111,9 +111,17 @@ describe("continuous traceroute history and WAN correlation", () => {
         hops: [{ hop: 1, ip: "192.168.1.1", rtt_ms: 1.0, timeout: false }],
       });
 
+      db.updateSettings({ traceroute_retention_days: 365 });
+      assert.equal(db.getSettings().traceroute_retention_days, 365);
+
       db.pruneTracerouteHops(14);
       const rows = db.listTracerouteHops({ target: "1.1.1.1" });
       assert.equal(rows.length, 6);
+
+      // When capped by limit, listTracerouteHops must keep the newest runs (ordered ASC).
+      const capped = db.listTracerouteHops({ target: "1.1.1.1", limit: 3 });
+      assert.equal(capped.length, 3);
+      assert.ok(capped.every((r) => r.run_at === now - 60));
 
       const summary = summarizeHopHistory(rows);
       assert.equal(summary.runs.length, 2);

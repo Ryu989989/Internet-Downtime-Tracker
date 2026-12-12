@@ -120,7 +120,7 @@ const SETTINGS_BOUNDS = {
   router_interval_s: { min: 15, max: 300 },
   speedtest_interval_min: { min: 0, max: 10080 },
   traceroute_interval_min: { min: 0, max: 1440 },
-  traceroute_retention_days: { min: 1, max: 90 },
+  traceroute_retention_days: { min: 1, max: 365 },
   heartbeat_interval_min: { min: 0, max: 1440 },
   degradation_loss_pct: { min: 0, max: 100 },
   degradation_latency_ms: { min: 0, max: 30000 },
@@ -2592,9 +2592,13 @@ class TrackerDb {
     const lim = Math.min(20000, Math.max(1, Math.trunc(Number(limit)) || 5000));
     return this._all(
       `SELECT id, run_at, target, hop, ip, rtt_ms, timeout
-       FROM traceroute_hops ${where}
-       ORDER BY run_at ASC, hop ASC
-       LIMIT ${lim}`,
+       FROM (
+         SELECT id, run_at, target, hop, ip, rtt_ms, timeout
+         FROM traceroute_hops ${where}
+         ORDER BY run_at DESC, hop DESC
+         LIMIT ${lim}
+       )
+       ORDER BY run_at ASC, hop ASC`,
       params
     );
   }
