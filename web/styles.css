@@ -2277,13 +2277,28 @@ a:hover {
 }
 
 /* Light theme tooltip contrast override */
+:root[data-theme="light"] .ui-tooltip,
+:root[data-theme="light"] .chart-js-tooltip,
 :root[data-theme="light"] .tip-popover,
 :root[data-theme="light"] #chartTip,
+:root[data-theme="liquid-glass-light"] .ui-tooltip,
+:root[data-theme="liquid-glass-light"] .chart-js-tooltip,
 :root[data-theme="liquid-glass-light"] .tip-popover,
 :root[data-theme="liquid-glass-light"] #chartTip,
+:root[data-theme="rune-light"] .ui-tooltip,
+:root[data-theme="rune-light"] .chart-js-tooltip,
 :root[data-theme="rune-light"] .tip-popover,
 :root[data-theme="rune-light"] #chartTip {
   color: #edf3f8;
+}
+
+:root[data-theme="light"] .ui-tooltip .tip-body,
+:root[data-theme="light"] .chart-js-tooltip .tip-title,
+:root[data-theme="liquid-glass-light"] .ui-tooltip .tip-body,
+:root[data-theme="liquid-glass-light"] .chart-js-tooltip .tip-title,
+:root[data-theme="rune-light"] .ui-tooltip .tip-body,
+:root[data-theme="rune-light"] .chart-js-tooltip .tip-title {
+  color: #b7c8d8;
 }
 
 /* ==========================================================================
