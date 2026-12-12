@@ -302,4 +302,15 @@ describe("new settings clamp and round-trip", async () => {
     assert.equal(secrets.a.password, "keep-me");
     assert.equal(db.getSettingsPublic().router_secrets_json, "");
   });
+
+  it("persists all supported UI themes and rejects unknown values", () => {
+    for (const theme of ["dark", "light", "liquid-glass", "liquid-glass-light", "rune-dark", "rune-light", "system"]) {
+      assert.equal(normalizeSettingValue("ui_theme", theme), theme);
+      db.updateSettings({ ui_theme: theme });
+      assert.equal(db.getSettings().ui_theme, theme);
+    }
+    assert.equal(normalizeSettingValue("ui_theme", "neon-invalid"), null);
+    db.updateSettings({ ui_theme: "neon-invalid" });
+    assert.equal(db.getSettings().ui_theme, "system");
+  });
 });

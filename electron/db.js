@@ -631,7 +631,17 @@ function normalizeSettingValue(key, value) {
   }
   if (key === "ui_theme") {
     const s = String(value == null ? "" : value).trim().toLowerCase();
-    if (s === "dark" || s === "light" || s === "system") return s;
+    if (
+      s === "dark" ||
+      s === "light" ||
+      s === "liquid-glass" ||
+      s === "liquid-glass-light" ||
+      s === "rune-dark" ||
+      s === "rune-light" ||
+      s === "system"
+    ) {
+      return s;
+    }
     return null;
   }
   if (key === "router_vendor") {

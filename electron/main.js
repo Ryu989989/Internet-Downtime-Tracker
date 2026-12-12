@@ -186,6 +186,7 @@ function decorateSnapshot(snap) {
     if (s) {
       out.widget_fill_pct = s.widget_fill_pct;
       out.widget_modules_json = s.widget_modules_json;
+      out.ui_theme = s.ui_theme || "dark";
     }
   } catch {
     out.quiet_hours_active = false;

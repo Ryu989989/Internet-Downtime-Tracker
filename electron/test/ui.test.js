@@ -156,11 +156,24 @@ describe("UI hardening", () => {
     assert.match(css, /\.settings-layout/);
     assert.match(js, /function setSettingsCategory/);
 
-    // Light theme
+    // Multi-theme system (Dark, Light, Liquid Glass, Rune)
     assert.match(html, /id="uiThemeToggle"/);
+    assert.match(html, /id="uiThemeMenu"/);
+    assert.match(html, /id="settingsThemeGallery"/);
     assert.match(html, /name="ui_theme"/);
     assert.match(css, /:root\[data-theme="light"\]/);
+    assert.match(css, /:root\[data-theme="liquid-glass"\]/);
+    assert.match(css, /:root\[data-theme="liquid-glass-light"\]/);
+    assert.match(css, /:root\[data-theme="rune-dark"\]/);
+    assert.match(css, /:root\[data-theme="rune-light"\]/);
+    assert.match(js, /const UI_THEMES =/);
     assert.match(js, /function applyUiTheme/);
+    assert.match(js, /function selectAndPersistTheme/);
+    const wcss = fs.readFileSync(path.join(repoRoot, "web", "widget.css"), "utf8");
+    const wjs = fs.readFileSync(path.join(repoRoot, "web", "widget.js"), "utf8");
+    assert.match(wcss, /:root\[data-theme="liquid-glass"\]/);
+    assert.match(wcss, /:root\[data-theme="rune-dark"\]/);
+    assert.match(wjs, /function applyTheme/);
 
     // Status pills shape + icon encoding
     assert.match(html, /id="pillLan"[^>]*><span class="pill-icon"/);
