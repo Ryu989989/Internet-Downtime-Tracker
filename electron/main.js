@@ -254,8 +254,12 @@ function applyWidgetFromSettingsBody(body, updated) {
   if (!body || !updated) return;
   const touched = Object.keys(body).some((k) => String(k).startsWith("widget_"));
   if (!touched) {
-    if (Object.prototype.hasOwnProperty.call(body, "ui_theme") && updated.widget_enabled) {
-      pushStatusUpdate();
+    if (Object.prototype.hasOwnProperty.call(body, "ui_theme") && updated.widget_enabled && monitor) {
+      try {
+        widget.push("status:update", decorateSnapshot(monitor.snapshot()));
+      } catch {
+        /* ignore */
+      }
     }
     return;
   }
