@@ -1201,13 +1201,20 @@ form.settings-form.settings-panel {
   position: absolute;
   inset: 0;
   display: none;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 0.5rem;
   text-align: center;
   pointer-events: none;
   z-index: 1;
   margin: 0;
   padding: 0.75rem;
+}
+
+.chart-empty button,
+.chart-empty a {
+  pointer-events: auto;
 }
 
 .chart-wrap.is-empty .chart-empty {

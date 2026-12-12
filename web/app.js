@@ -5069,7 +5069,10 @@ async function refreshSpeed() {
         statusEl.className = "muted";
       }
     }
-    $("#speedRunBtn").disabled = speedRunning || !st.available;
+    const runDisabled = speedRunning || !st.available;
+    $("#speedRunBtn").disabled = runDisabled;
+    const emptyRunBtn = trendEmpty?.querySelector('[data-trigger-click="speedRunBtn"]');
+    if (emptyRunBtn) emptyRunBtn.disabled = runDisabled;
     $("#speedInstallBtn").hidden = !!st.available;
   } catch (e) {
     if (!speedRunning) {
@@ -5092,6 +5095,8 @@ async function refreshSpeed() {
     }
     hideChartTip();
     if (runBtn && !speedRunning) runBtn.disabled = false;
+    const emptyRunBtnErr = trendEmpty?.querySelector('[data-trigger-click="speedRunBtn"]');
+    if (emptyRunBtnErr && runBtn) emptyRunBtnErr.disabled = runBtn.disabled;
     if (installBtn) installBtn.disabled = false;
   } finally {
     if (table) table.removeAttribute("aria-busy");
@@ -5105,6 +5110,8 @@ async function runSpeedTest() {
   const runBtn = $("#speedRunBtn");
   const cancelBtn = $("#speedCancelBtn");
   runBtn.disabled = true;
+  const emptyRunBtn = $("#speedTrendEmpty")?.querySelector('[data-trigger-click="speedRunBtn"]');
+  if (emptyRunBtn) emptyRunBtn.disabled = true;
   cancelBtn.hidden = false;
   statusEl.textContent = "Running Ookla Speedtest... this can take about 20-60 seconds";
   statusEl.className = "muted";
