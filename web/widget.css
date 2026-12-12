@@ -17,6 +17,7 @@
   --dur-fast: 120ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --widget-fill: 0.72;
+  --panel-rgb: 24, 35, 46;
   --accent: #78828c;
 }
 
@@ -24,6 +25,7 @@
   --bg: #f6f8fa;
   --surface-1: #ffffff;
   --surface-2: #f1f4f8;
+  --panel-rgb: 246, 248, 250;
   --border: #d0d7de;
   --border-strong: #9aa7b4;
   --text: #1b232c;
@@ -37,6 +39,7 @@
   --bg: #08111d;
   --surface-1: #111e30;
   --surface-2: #16273e;
+  --panel-rgb: 17, 30, 48;
   --border: rgba(165, 213, 251, 0.24);
   --border-strong: rgba(165, 213, 251, 0.42);
   --text: #f0f7ff;
@@ -51,6 +54,7 @@
   --bg: #e9f2fc;
   --surface-1: #ffffff;
   --surface-2: #f1f7ff;
+  --panel-rgb: 241, 247, 255;
   --border: rgba(15, 58, 105, 0.2);
   --border-strong: rgba(15, 58, 105, 0.34);
   --text: #0f1d2e;
@@ -65,6 +69,7 @@
   --bg: #0b0c0e;
   --surface-1: #121418;
   --surface-2: #171a20;
+  --panel-rgb: 18, 20, 24;
   --border: #262a33;
   --border-strong: #3a404d;
   --text: #f3f4f6;
@@ -79,6 +84,7 @@
   --bg: #f6f5f0;
   --surface-1: #ffffff;
   --surface-2: #f2f0ea;
+  --panel-rgb: 246, 245, 240;
   --border: #d8d4c8;
   --border-strong: #a8a293;
   --text: #18181b;
@@ -135,7 +141,7 @@ body {
   border: 1px solid var(--border-strong);
   border-left: none;
   border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
-  background: rgba(24, 35, 46, var(--widget-fill));
+  background: rgba(var(--panel-rgb), var(--widget-fill));
 }
 
 .chrome {
