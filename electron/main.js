@@ -1041,7 +1041,8 @@ function registerIpc() {
       orderDir: "DESC",
     });
     const speedTests = db.listSpeedTests({ fromTs, toTs, limit: 500 });
-    const tracerouteHops = db.listTracerouteHops({ fromTs, toTs, limit: 10000 });
+    const traceTarget = settings.traceroute_target || "1.1.1.1";
+    const tracerouteHops = db.listTracerouteHops({ target: traceTarget, fromTs, toTs, limit: 10000 });
     if (tracerouteHops.length > 0) {
       const corr = correlateWanOutagesWithHops(outages, tracerouteHops, { now });
       for (const o of outages) {
@@ -1050,7 +1051,9 @@ function registerIpc() {
     }
     let systemLogGaps = [];
     try {
-      const sysData = await Promise.resolve(systemLogs.getOrScan({ refresh: false }));
+      const sysData = await Promise.resolve(
+        systemLogs.getOrScan({ from: fromTs, to: toTs, refresh: false })
+      );
       const rawGaps = (sysData && (sysData.outages || sysData.gaps)) || [];
       systemLogGaps = rawGaps.filter((g) => {
         const st = Number(g && g.started_at);
@@ -1064,7 +1067,7 @@ function registerIpc() {
       outages,
       speedTests,
       tracerouteHops,
-      tracerouteTarget: settings.traceroute_target || "1.1.1.1",
+      tracerouteTarget: traceTarget,
       systemLogGaps,
       fromTs,
       toTs,
