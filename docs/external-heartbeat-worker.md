@@ -57,8 +57,11 @@ export default {
     if (request.method !== "POST") {
       return new Response("Method Not Allowed", { status: 405 });
     }
+    if (!env.HEARTBEAT_TOKEN) {
+      return new Response("Server misconfigured: HEARTBEAT_TOKEN not set", { status: 500 });
+    }
     const auth = request.headers.get("Authorization") || "";
-    if (env.HEARTBEAT_TOKEN && auth !== `Bearer ${env.HEARTBEAT_TOKEN}`) {
+    if (auth !== `Bearer ${env.HEARTBEAT_TOKEN}`) {
       return new Response("Unauthorized", { status: 401 });
     }
     let body;
