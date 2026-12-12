@@ -635,8 +635,8 @@ main {
 .stale-banner button {
   appearance: none;
   flex-shrink: 0;
-  border: 1px solid rgba(230, 180, 80, 0.5);
-  background: rgba(230, 180, 80, 0.12);
+  border: 1px solid var(--amber);
+  background: var(--surface-2);
   color: var(--amber);
   font: inherit;
   font-size: 0.8rem;
@@ -646,7 +646,7 @@ main {
 }
 
 .stale-banner button:hover {
-  background: rgba(230, 180, 80, 0.22);
+  background: var(--surface-3);
 }
 
 .quality-strip {
