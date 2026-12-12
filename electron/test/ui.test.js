@@ -180,6 +180,11 @@ describe("UI hardening", () => {
     assert.match(html, /name="heartbeat_url"/);
     assert.match(html, /id="heartbeatTestBtn"/);
     assert.match(js, /function refreshTraceroutePanel/);
+    assert.match(js, /h\.avg_ms/);
+    assert.match(js, /h\.min_ms/);
+    assert.match(js, /h\.max_ms/);
+    assert.match(js, /h\.last_ms/);
+    assert.match(js, /visibleTabs/);
     assert.match(js, /hop-corr-badge/);
   });
 });

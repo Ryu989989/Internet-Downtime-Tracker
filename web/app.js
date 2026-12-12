@@ -919,15 +919,20 @@ function setupTabs() {
     const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
     if (!keys.includes(e.key)) return;
     e.preventDefault();
-    const i = tabs.indexOf(document.activeElement);
+    const isSimple = document.documentElement.dataset.uiMode === "simple";
+    const visibleTabs = tabs.filter(
+      (b) => !(isSimple && b.getAttribute("data-advanced-only") === "true") && !b.hidden
+    );
+    if (!visibleTabs.length) return;
+    const i = visibleTabs.indexOf(document.activeElement);
     if (i < 0) return;
     let next = i;
-    if (e.key === "ArrowRight") next = (i + 1) % tabs.length;
-    if (e.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
+    if (e.key === "ArrowRight") next = (i + 1) % visibleTabs.length;
+    if (e.key === "ArrowLeft") next = (i - 1 + visibleTabs.length) % visibleTabs.length;
     if (e.key === "Home") next = 0;
-    if (e.key === "End") next = tabs.length - 1;
-    tabs[next].focus();
-    activateTab(tabs[next].dataset.tab);
+    if (e.key === "End") next = visibleTabs.length - 1;
+    visibleTabs[next].focus();
+    activateTab(visibleTabs[next].dataset.tab);
   });
 }
 
@@ -2746,18 +2751,22 @@ async function refreshTraceroutePanel() {
       } else {
         tbody.innerHTML = hops
           .map((h) => {
+            const minMs = h.min_ms ?? h.min_rtt_ms;
+            const maxMs = h.max_ms ?? h.max_rtt_ms;
+            const avgMs = h.avg_ms ?? h.avg_rtt_ms;
+            const lastMs = h.last_ms ?? h.last_rtt_ms;
             const minMax =
-              h.min_rtt_ms != null && h.max_rtt_ms != null
-                ? `${escapeHtml(String(h.min_rtt_ms))} / ${escapeHtml(String(h.max_rtt_ms))} ms`
+              minMs != null && maxMs != null
+                ? `${escapeHtml(String(minMs))} / ${escapeHtml(String(maxMs))} ms`
                 : "-";
             return `<tr>
               <td>${escapeHtml(String(h.hop))}</td>
               <td><code>${escapeHtml(String(h.ip || "*"))}</code></td>
               <td>${escapeHtml(String(h.samples))}</td>
               <td>${escapeHtml(String(h.loss_pct))}%</td>
-              <td>${h.avg_rtt_ms != null ? `${escapeHtml(String(h.avg_rtt_ms))} ms` : "-"}</td>
+              <td>${avgMs != null ? `${escapeHtml(String(avgMs))} ms` : "-"}</td>
               <td>${minMax}</td>
-              <td>${h.last_rtt_ms != null ? `${escapeHtml(String(h.last_rtt_ms))} ms` : "-"}</td>
+              <td>${lastMs != null ? `${escapeHtml(String(lastMs))} ms` : "-"}</td>
             </tr>`;
           })
           .join("");
