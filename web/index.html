@@ -31,7 +31,14 @@
         <button type="button" class="mode-btn" data-ui-mode="simple" aria-pressed="false">Simple</button>
         <button type="button" class="mode-btn active" data-ui-mode="advanced" aria-pressed="true">Advanced</button>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm theme-toggle" id="uiThemeToggle" aria-label="Switch color theme">Light</button>
+      <div class="theme-picker" id="uiThemePicker">
+        <button type="button" class="btn btn-secondary btn-sm theme-toggle" id="uiThemeToggle" aria-haspopup="listbox" aria-expanded="false" aria-controls="uiThemeMenu" aria-label="Choose color theme">
+          <span class="theme-swatch-dots" id="uiThemeSwatch" aria-hidden="true"></span>
+          <span id="uiThemeLabel">Slate Dark</span>
+          <svg class="theme-caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>
+        </button>
+        <div class="theme-menu" id="uiThemeMenu" role="listbox" aria-label="Color themes" hidden></div>
+      </div>
     </div>
   </header>
 
@@ -936,12 +943,11 @@
               <option value="advanced">Advanced (all tabs and network tools)</option>
             </select>
           </label>
-          <label>Color theme
-            <select name="ui_theme" id="settingsUiTheme">
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-            </select>
-          </label>
+          <div class="field-block">
+            <span class="field-label" id="settingsThemeLabel">Color theme</span>
+            <input type="hidden" name="ui_theme" id="settingsUiTheme" value="dark" />
+            <div class="theme-gallery" id="settingsThemeGallery" role="radiogroup" aria-labelledby="settingsThemeLabel"></div>
+          </div>
         </fieldset>
         <fieldset data-settings-cat="general" class="settings-cat-active">
           <legend>Monitoring</legend>

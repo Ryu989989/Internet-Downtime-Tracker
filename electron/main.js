@@ -186,6 +186,7 @@ function decorateSnapshot(snap) {
     if (s) {
       out.widget_fill_pct = s.widget_fill_pct;
       out.widget_modules_json = s.widget_modules_json;
+      out.ui_theme = s.ui_theme || "dark";
     }
   } catch {
     out.quiet_hours_active = false;
@@ -252,7 +253,16 @@ function syncWidget(settings) {
 function applyWidgetFromSettingsBody(body, updated) {
   if (!body || !updated) return;
   const touched = Object.keys(body).some((k) => String(k).startsWith("widget_"));
-  if (!touched) return;
+  if (!touched) {
+    if (Object.prototype.hasOwnProperty.call(body, "ui_theme") && updated.widget_enabled && monitor) {
+      try {
+        widget.push("status:update", decorateSnapshot(monitor.snapshot()));
+      } catch {
+        /* ignore */
+      }
+    }
+    return;
+  }
   syncWidget(updated);
   if (tray && Object.prototype.hasOwnProperty.call(body, "widget_enabled")) {
     try {

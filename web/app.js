@@ -6067,19 +6067,111 @@ function applyUiMode(mode) {
   }
 }
 
+const UI_THEMES = [
+  {
+    id: "dark",
+    name: "Slate Dark",
+    desc: "Default dark monitoring console",
+    swatches: ["#0c1218", "#18232e", "#78add8"],
+    previewBg: "#0c1218",
+    previewCard: "#18232e",
+    previewAccent: "#78add8",
+  },
+  {
+    id: "light",
+    name: "Daylight",
+    desc: "Crisp high-contrast light surface",
+    swatches: ["#f6f8fa", "#ffffff", "#1864ab"],
+    previewBg: "#f6f8fa",
+    previewCard: "#ffffff",
+    previewAccent: "#1864ab",
+  },
+  {
+    id: "liquid-glass",
+    name: "Liquid Glass",
+    desc: "Refracting dark frosted glass controls",
+    swatches: ["#08111d", "#1e3452", "#38bdf8"],
+    previewBg: "linear-gradient(135deg, #0b1e36 0%, #162044 100%)",
+    previewCard: "rgba(30, 52, 82, 0.78)",
+    previewAccent: "#38bdf8",
+  },
+  {
+    id: "liquid-glass-light",
+    name: "Liquid Glass Light",
+    desc: "Translucent daylight glass lenses",
+    swatches: ["#e9f2fc", "#ffffff", "#0369a1"],
+    previewBg: "linear-gradient(135deg, #dceafb 0%, #eef2ff 100%)",
+    previewCard: "rgba(255, 255, 255, 0.86)",
+    previewAccent: "#0369a1",
+  },
+  {
+    id: "rune-dark",
+    name: "Rune Dark",
+    desc: "Obsidian studio with molten amber accent",
+    swatches: ["#0b0c0e", "#171a20", "#f59e0b"],
+    previewBg: "#0b0c0e",
+    previewCard: "#171a20",
+    previewAccent: "#f59e0b",
+  },
+  {
+    id: "rune-light",
+    name: "Rune Light",
+    desc: "Warm alabaster studio with copper accent",
+    swatches: ["#f6f5f0", "#ffffff", "#b45309"],
+    previewBg: "#f6f5f0",
+    previewCard: "#ffffff",
+    previewAccent: "#b45309",
+  },
+];
+
+const UI_THEME_IDS = new Set(UI_THEMES.map((t) => t.id));
+
+function normalizeUiTheme(theme) {
+  const s = String(theme || "").trim().toLowerCase();
+  if (UI_THEME_IDS.has(s)) return s;
+  if (s === "system") {
+    const prefersLight =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: light)").matches;
+    return prefersLight ? "light" : "dark";
+  }
+  return "dark";
+}
+
+function getThemeDef(id) {
+  return UI_THEMES.find((t) => t.id === id) || UI_THEMES[0];
+}
+
+function renderSwatchDotsHtml(swatches) {
+  return swatches
+    .map((c) => `<span class="theme-swatch-dot" style="background:${c}"></span>`)
+    .join("");
+}
+
 function applyUiTheme(theme) {
-  const normalized = theme === "light" ? "light" : "dark";
+  const normalized = normalizeUiTheme(theme);
+  const def = getThemeDef(normalized);
   document.documentElement.dataset.theme = normalized;
   try {
     localStorage.setItem("idt-ui-theme", normalized);
   } catch (_) { /* ignore */ }
+  const label = $("#uiThemeLabel");
+  if (label) label.textContent = def.name;
+  const swatch = $("#uiThemeSwatch");
+  if (swatch) swatch.innerHTML = renderSwatchDotsHtml(def.swatches);
   const btn = $("#uiThemeToggle");
-  if (btn) {
-    btn.textContent = normalized === "light" ? "Dark" : "Light";
-    btn.setAttribute("aria-label", normalized === "light" ? "Switch to dark theme" : "Switch to light theme");
-  }
+  if (btn) btn.setAttribute("aria-label", `Color theme: ${def.name}`);
   const sel = $("#settingsUiTheme");
   if (sel) sel.value = normalized;
+  $$("#uiThemeMenu .theme-option").forEach((opt) => {
+    const active = opt.getAttribute("data-theme-id") === normalized;
+    opt.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  $$("#settingsThemeGallery .theme-card").forEach((card) => {
+    const active = card.getAttribute("data-theme-id") === normalized;
+    card.setAttribute("aria-checked", active ? "true" : "false");
+  });
   if (typeof Chart !== "undefined") {
     applyChartDefaults();
     const tickColor = cssVar("--text", "#edf3f8");
@@ -6099,6 +6191,16 @@ function applyUiTheme(theme) {
       try { c.update("none"); } catch (_) { /* ignore */ }
     }
   }
+}
+
+function selectAndPersistTheme(themeId) {
+  const normalized = normalizeUiTheme(themeId);
+  applyUiTheme(normalized);
+  api("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ui_theme: normalized }),
+  }).catch(() => {});
 }
 
 function setSettingsCategory(cat) {
@@ -6135,17 +6237,100 @@ function setupDisplayControls() {
   });
 
   const themeBtn = $("#uiThemeToggle");
-  if (themeBtn) {
-    themeBtn.addEventListener("click", () => {
-      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-      applyUiTheme(next);
-      api("/api/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ui_theme: next }),
-      }).catch(() => {});
+  const themeMenu = $("#uiThemeMenu");
+  const themeGallery = $("#settingsThemeGallery");
+
+  if (themeMenu) {
+    themeMenu.innerHTML = UI_THEMES.map(
+      (t) => `<button type="button" class="theme-option" role="option" data-theme-id="${t.id}" aria-selected="false">
+        <span class="theme-option-info">
+          <span class="theme-option-name">${escapeHtml(t.name)}</span>
+          <span class="theme-option-desc">${escapeHtml(t.desc)}</span>
+        </span>
+        <span class="theme-swatch-dots" aria-hidden="true">${renderSwatchDotsHtml(t.swatches)}</span>
+      </button>`
+    ).join("");
+  }
+
+  if (themeGallery) {
+    themeGallery.innerHTML = UI_THEMES.map(
+      (t) => `<button type="button" class="theme-card" role="radio" data-theme-id="${t.id}" aria-checked="false">
+        <span class="theme-card-preview" style="background:${t.previewBg}" aria-hidden="true">
+          <span class="theme-card-bars">
+            <span class="theme-card-bar" style="background:${t.swatches[2]}"></span>
+            <span class="theme-card-bar short" style="background:${t.previewCard}"></span>
+          </span>
+          <span class="theme-card-pill" style="background:${t.previewAccent}"></span>
+        </span>
+        <span class="theme-card-title">${escapeHtml(t.name)}</span>
+        <span class="theme-card-sub">${escapeHtml(t.desc)}</span>
+      </button>`
+    ).join("");
+    themeGallery.querySelectorAll(".theme-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        selectAndPersistTheme(card.getAttribute("data-theme-id"));
+      });
     });
   }
+
+  const closeThemeMenu = (returnFocus = false) => {
+    if (!themeMenu || themeMenu.hidden) return;
+    themeMenu.hidden = true;
+    if (themeBtn) {
+      themeBtn.setAttribute("aria-expanded", "false");
+      if (returnFocus) themeBtn.focus();
+    }
+  };
+
+  if (themeBtn && themeMenu) {
+    const openThemeMenu = () => {
+      themeMenu.hidden = false;
+      themeBtn.setAttribute("aria-expanded", "true");
+      const current =
+        themeMenu.querySelector('.theme-option[aria-selected="true"]') ||
+        themeMenu.querySelector(".theme-option");
+      if (current) current.focus();
+    };
+    themeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (themeMenu.hidden) openThemeMenu();
+      else closeThemeMenu(false);
+    });
+    themeMenu.addEventListener("click", (e) => {
+      const opt = e.target.closest(".theme-option");
+      if (!opt) return;
+      selectAndPersistTheme(opt.getAttribute("data-theme-id"));
+      closeThemeMenu(true);
+    });
+    themeMenu.addEventListener("keydown", (e) => {
+      const opts = Array.from(themeMenu.querySelectorAll(".theme-option"));
+      const idx = opts.indexOf(document.activeElement);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeThemeMenu(true);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        opts[(idx + 1) % opts.length]?.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        opts[(idx - 1 + opts.length) % opts.length]?.focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        opts[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        opts[opts.length - 1]?.focus();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!themeMenu.hidden && !e.target.closest("#uiThemePicker")) {
+        closeThemeMenu(false);
+      }
+    });
+  }
+
+  // Sync rendered picker + gallery to active theme
+  applyUiTheme(document.documentElement.dataset.theme || "dark");
 
   $$("#settingsNav .settings-nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {

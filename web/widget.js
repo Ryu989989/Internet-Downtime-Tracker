@@ -148,10 +148,21 @@ function syncQuietBadge() {
   quiet.hidden = !mods.quiet || !(lastSnap && lastSnap.quiet_hours_active);
 }
 
+function applyTheme(theme) {
+  const s = String(theme || "dark").trim().toLowerCase();
+  const allowed = new Set(["dark", "light", "liquid-glass", "liquid-glass-light", "rune-dark", "rune-light"]);
+  let resolved = allowed.has(s) ? s : "dark";
+  if (s === "system") {
+    resolved = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+  document.documentElement.dataset.theme = resolved;
+}
+
 function applySettings(s) {
   if (!s) return;
   if (s.widget_fill_pct != null) setFill(s.widget_fill_pct);
   if (s.widget_modules_json != null) mods = parseMods(s.widget_modules_json);
+  if (s.ui_theme != null) applyTheme(s.ui_theme);
   applyMods();
   syncQuietBadge();
 }
@@ -160,6 +171,7 @@ function paint(s) {
   if (!s) return;
   lastSnap = s;
   if (s.widget_fill_pct != null) setFill(s.widget_fill_pct);
+  if (s.ui_theme != null) applyTheme(s.ui_theme);
   if (s.widget_modules_json != null) {
     mods = parseMods(s.widget_modules_json);
     applyMods();
