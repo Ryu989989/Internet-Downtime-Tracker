@@ -5140,6 +5140,7 @@ async function runSpeedTest() {
     speedRunning = false;
     cancelBtn.hidden = true;
     runBtn.disabled = false;
+    if (emptyRunBtn) emptyRunBtn.disabled = false;
   }
 }
 
