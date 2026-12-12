@@ -132,6 +132,257 @@ async function traceroutePublic(host, opts = {}) {
   return tracerouteHost(safe, { ...opts, allowPublic: true, maxHops, hopTimeoutMs });
 }
 
+/**
+ * Summarize stored traceroute_hops rows into per-hop stats and timeline series.
+ * @param {Array<{ run_at: number, target?: string, hop: number, ip: string|null, rtt_ms: number|null, timeout: number|boolean }>} rows
+ */
+function summarizeHopHistory(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const runSet = new Set();
+  const byHop = new Map();
+
+  for (const r of list) {
+    if (!r || typeof r !== "object") continue;
+    const hop = Math.trunc(Number(r.hop));
+    const runAt = Number(r.run_at);
+    if (!Number.isFinite(hop) || hop < 1 || !Number.isFinite(runAt)) continue;
+    runSet.add(runAt);
+    let entry = byHop.get(hop);
+    if (!entry) {
+      entry = {
+        hop,
+        ipCounts: new Map(),
+        samples: 0,
+        timeouts: 0,
+        rtts: [],
+        last_ms: null,
+        last_at: -Infinity,
+        series: [],
+      };
+      byHop.set(hop, entry);
+    }
+    const isTimeout = !!r.timeout;
+    const rtt = r.rtt_ms != null && Number.isFinite(Number(r.rtt_ms)) ? Number(r.rtt_ms) : null;
+    const ip = r.ip != null && String(r.ip).trim() !== "" ? String(r.ip).trim() : null;
+    entry.samples += 1;
+    if (isTimeout) entry.timeouts += 1;
+    if (ip) entry.ipCounts.set(ip, (entry.ipCounts.get(ip) || 0) + 1);
+    if (rtt != null) entry.rtts.push(rtt);
+    if (runAt >= entry.last_at) {
+      entry.last_at = runAt;
+      entry.last_ms = rtt;
+    }
+    entry.series.push({ run_at: runAt, rtt_ms: rtt, timeout: isTimeout, ip });
+  }
+
+  const runs = [...runSet].sort((a, b) => a - b);
+  const hops = [...byHop.values()]
+    .sort((a, b) => a.hop - b.hop)
+    .map((e) => {
+      e.series.sort((a, b) => a.run_at - b.run_at);
+      const ips = [...e.ipCounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([ip]) => ip);
+      const avg = e.rtts.length
+        ? Math.round((e.rtts.reduce((s, n) => s + n, 0) / e.rtts.length) * 10) / 10
+        : null;
+      const min = e.rtts.length ? Math.round(Math.min(...e.rtts) * 10) / 10 : null;
+      const max = e.rtts.length ? Math.round(Math.max(...e.rtts) * 10) / 10 : null;
+      const lossPct = e.samples ? Math.round((e.timeouts / e.samples) * 1000) / 10 : 0;
+      return {
+        hop: e.hop,
+        ip: ips[0] || null,
+        ips,
+        samples: e.samples,
+        timeouts: e.timeouts,
+        loss_pct: lossPct,
+        avg_ms: avg,
+        min_ms: min,
+        max_ms: max,
+        last_ms: e.last_ms,
+        series: e.series,
+      };
+    });
+
+  return { runs, hops };
+}
+
+/**
+ * Correlate hop-2+ traceroute failures with WAN outages.
+ * Returns a map of outage.id -> { matched, run_count, failing_hops, summary }.
+ */
+function correlateWanOutagesWithHops(outages, hopRows, { windowSec = 600, now = Date.now() / 1000 } = {}) {
+  const outList = Array.isArray(outages) ? outages : [];
+  const rows = Array.isArray(hopRows) ? hopRows : [];
+  const runsByAt = new Map();
+  for (const r of rows) {
+    if (!r || !Number.isFinite(Number(r.run_at))) continue;
+    const at = Number(r.run_at);
+    let arr = runsByAt.get(at);
+    if (!arr) {
+      arr = [];
+      runsByAt.set(at, arr);
+    }
+    arr.push(r);
+  }
+  const runEntries = [...runsByAt.entries()].sort((a, b) => a[0] - b[0]);
+  const result = {};
+
+  for (const o of outList) {
+    if (!o || o.type !== "wan" || o.id == null) continue;
+    const start = Number(o.started_at);
+    const end = o.ended_at != null ? Number(o.ended_at) : now;
+    if (!Number.isFinite(start)) continue;
+    const winStart = start - windowSec;
+    const winEnd = (Number.isFinite(end) ? end : now) + windowSec;
+
+    const failing = new Map();
+    let runCount = 0;
+
+    for (const [runAt, hops] of runEntries) {
+      if (runAt < winStart || runAt > winEnd) continue;
+      runCount += 1;
+      const hop1 = hops.find((h) => Number(h.hop) === 1);
+      const hop1Ok = !hop1 || !hop1.timeout;
+      if (!hop1Ok) continue;
+      for (const h of hops) {
+        const hopNum = Math.trunc(Number(h.hop));
+        if (!Number.isFinite(hopNum) || hopNum < 2) continue;
+        const isTimeout = !!h.timeout;
+        const rtt = h.rtt_ms != null && Number.isFinite(Number(h.rtt_ms)) ? Number(h.rtt_ms) : null;
+        if (!isTimeout && (rtt == null || rtt < 250)) continue;
+        let rec = failing.get(hopNum);
+        if (!rec) {
+          rec = { hop: hopNum, ip: h.ip || null, timeout_count: 0, high_rtt_count: 0, max_rtt_ms: null };
+          failing.set(hopNum, rec);
+        }
+        if (h.ip && !rec.ip) rec.ip = h.ip;
+        if (isTimeout) rec.timeout_count += 1;
+        if (rtt != null && rtt >= 250) {
+          rec.high_rtt_count += 1;
+          rec.max_rtt_ms = rec.max_rtt_ms == null ? rtt : Math.max(rec.max_rtt_ms, rtt);
+        }
+      }
+    }
+
+    const failingHops = [...failing.values()].sort((a, b) => a.hop - b.hop);
+    if (failingHops.length > 0) {
+      const hopNums = failingHops.map((h) => `hop ${h.hop}${h.ip ? ` (${h.ip})` : ""}`).join(", ");
+      result[o.id] = {
+        matched: true,
+        run_count: runCount,
+        failing_hops: failingHops,
+        summary: `Hop 2+ anomaly near outage: ${hopNums}`,
+      };
+    } else if (runCount > 0) {
+      result[o.id] = {
+        matched: false,
+        run_count: runCount,
+        failing_hops: [],
+        summary: "",
+      };
+    }
+  }
+  return result;
+}
+
+/**
+ * Scheduled background traceroute runner (PingPlotter-style continuous per-hop history).
+ * Independent of monitor._tick.
+ */
+function createTracerouteScheduler({ db, monitor = null, runFn = traceroutePublic } = {}) {
+  let timer = null;
+  let initialTimer = null;
+  let running = false;
+  let lastRunAt = null;
+  let lastError = null;
+  let runCounter = 0;
+
+  async function runOnce(opts = {}) {
+    if (running) return { ok: false, error: "Traceroute already running", hops: [] };
+    if (!db) return { ok: false, error: "Database unavailable", hops: [] };
+    const settings = db.getSettings();
+    const target = String(opts.target || settings.traceroute_target || "1.1.1.1").trim();
+    running = true;
+    try {
+      const res = await runFn(target, {
+        maxHops: opts.maxHops || MAX_HOPS,
+        hopTimeoutMs: opts.hopTimeoutMs || HOP_TIMEOUT_MS,
+      });
+      const runAt = Date.now() / 1000;
+      lastRunAt = runAt;
+      if (res && res.ok && Array.isArray(res.hops) && res.hops.length > 0) {
+        db.insertTracerouteRun({ run_at: runAt, target, hops: res.hops });
+        lastError = null;
+        runCounter += 1;
+        if (runCounter % 24 === 0 && typeof db.pruneTracerouteHops === "function") {
+          try {
+            db.pruneTracerouteHops();
+          } catch {
+            /* ignore */
+          }
+        }
+        return { ok: true, target, run_at: runAt, hops: res.hops };
+      }
+      lastError = (res && res.error) || "Traceroute returned no hops";
+      return { ok: false, target, run_at: runAt, error: lastError, hops: [] };
+    } catch (err) {
+      lastError = (err && err.message) || "Traceroute failed";
+      return { ok: false, target, error: lastError, hops: [] };
+    } finally {
+      running = false;
+    }
+  }
+
+  function stop() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (initialTimer) {
+      clearTimeout(initialTimer);
+      initialTimer = null;
+    }
+  }
+
+  function start() {
+    stop();
+    if (!db) return;
+    const settings = db.getSettings();
+    const intervalMin = Number(settings.traceroute_interval_min || 0);
+    if (intervalMin <= 0) return;
+    const intervalMs = Math.max(1, intervalMin) * 60_000;
+    const tick = async () => {
+      if (monitor && (monitor.state.paused || monitor.state.probe_suppressed || monitor._suppressProbes)) {
+        return;
+      }
+      try {
+        await runOnce();
+      } catch {
+        /* ignore */
+      }
+    };
+    timer = setInterval(tick, intervalMs);
+    if (timer.unref) timer.unref();
+    initialTimer = setTimeout(tick, 15_000);
+    if (initialTimer.unref) initialTimer.unref();
+  }
+
+  function status() {
+    const settings = db ? db.getSettings() : {};
+    return {
+      running,
+      active: !!timer,
+      interval_min: Number(settings.traceroute_interval_min || 0),
+      target: String(settings.traceroute_target || "1.1.1.1"),
+      last_run_at: lastRunAt,
+      last_error: lastError,
+    };
+  }
+
+  return { runOnce, start, stop, status };
+}
+
 module.exports = {
   MAX_HOPS,
   HOP_TIMEOUT_MS,
@@ -139,6 +390,9 @@ module.exports = {
   tracerouteArgs,
   tracerouteHost,
   traceroutePublic,
+  summarizeHopHistory,
+  correlateWanOutagesWithHops,
+  createTracerouteScheduler,
   setRunTracerouteForTest,
   resetRunTracerouteForTest,
 };

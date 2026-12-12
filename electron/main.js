@@ -12,7 +12,7 @@ const { trayIcon, stateColor, resolveAppIconPath } = require("./icons");
 const systemLogs = require("./system-logs");
 const speedtest = require("./speedtest");
 const { isHttpsUrl } = require("./url-policy");
-const { buildEvidenceCsv, buildHtmlReport, fmtDuration } = require("./export");
+const { buildEvidenceCsv, buildIspEvidenceReport, fmtDuration } = require("./export");
 const connections = require("./connections");
 const usageBridge = require("./usage-bridge");
 const usageControl = require("./usage-control");
@@ -20,7 +20,13 @@ const lanBridge = require("./lan-bridge");
 const { honestUptimeBar, observationStart } = require("./uptime-bar");
 const { startCustomMonitors, stopCustomMonitors, customMonitorStatus, parseMonitors } = require("./custom-monitors");
 const { createSpeedtestScheduler } = require("./speedtest-scheduler");
-const { traceroutePublic } = require("./traceroute");
+const {
+  traceroutePublic,
+  summarizeHopHistory,
+  correlateWanOutagesWithHops,
+  createTracerouteScheduler,
+} = require("./traceroute");
+const { createHeartbeatScheduler } = require("./heartbeat");
 const notifyChannels = require("./notify-webhooks");
 const widget = require("./widget");
 const wifiNearby = require("./wifi-nearby");
@@ -46,6 +52,8 @@ let db = null;
 let monitor = null;
 let iconColor = "gray";
 let quitting = false;
+let tracerouteScheduler = null;
+let heartbeatScheduler = null;
 /** @type {Map<string, { in: number, out: number }>} */
 const lastUsageSampleBytes = new Map();
 let usageRollupTimer = null;
@@ -853,6 +861,19 @@ function registerIpc() {
     if (Object.prototype.hasOwnProperty.call(body || {}, "speedtest_interval_min")) {
       if (speedtestScheduler) speedtestScheduler.startSpeedtestScheduler();
     }
+    if (
+      Object.prototype.hasOwnProperty.call(body || {}, "traceroute_interval_min") ||
+      Object.prototype.hasOwnProperty.call(body || {}, "traceroute_target")
+    ) {
+      if (tracerouteScheduler) tracerouteScheduler.start();
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(body || {}, "heartbeat_url") ||
+      Object.prototype.hasOwnProperty.call(body || {}, "heartbeat_interval_min") ||
+      Object.prototype.hasOwnProperty.call(body || {}, "heartbeat_token")
+    ) {
+      if (heartbeatScheduler) heartbeatScheduler.start();
+    }
     if (Object.prototype.hasOwnProperty.call(body || {}, "monitors_json")) {
       hookCustomMonitors();
     }
@@ -956,6 +977,28 @@ function registerIpc() {
       }
       return verdict ? { ...row, wifi_verdict: verdict } : row;
     });
+    const wanOutages = outages.filter((o) => o && o.type === "wan");
+    if (wanOutages.length > 0) {
+      try {
+        const minStart = Math.min(...wanOutages.map((o) => Number(o.started_at) || 0));
+        const maxEnd = Math.max(
+          ...wanOutages.map((o) => (o.ended_at != null ? Number(o.ended_at) : Date.now() / 1000))
+        );
+        const hopRows = db.listTracerouteHops({
+          fromTs: minStart - 600,
+          toTs: maxEnd + 600,
+          limit: 10000,
+        });
+        if (hopRows.length > 0) {
+          const corr = correlateWanOutagesWithHops(wanOutages, hopRows);
+          for (const o of outages) {
+            if (o && o.id != null && corr[o.id]) o.hop_correlation = corr[o.id];
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
     return { outages, count: outages.length };
   });
   safeHandle("api:outages:notes", (_e, body = {}) => {
@@ -987,6 +1030,7 @@ function registerIpc() {
     const now = Date.now() / 1000;
     const fromTs = params.from != null ? Number(params.from) : now - 30 * 86400;
     const toTs = params.to != null ? Number(params.to) : now;
+    const settings = db.getSettings();
     const { observeSince } = historyObservationClocks();
     const summary = db.summary(now, { observeSince });
     const outages = db.listOutages({
@@ -996,11 +1040,69 @@ function registerIpc() {
       orderBy: "started_at",
       orderDir: "DESC",
     });
-    const html = buildHtmlReport({ summary, outages, now });
+    const speedTests = db.listSpeedTests({ fromTs, toTs, limit: 500 });
+    const tracerouteHops = db.listTracerouteHops({ fromTs, toTs, limit: 10000 });
+    if (tracerouteHops.length > 0) {
+      const corr = correlateWanOutagesWithHops(outages, tracerouteHops, { now });
+      for (const o of outages) {
+        if (o && o.id != null && corr[o.id]) o.hop_correlation = corr[o.id];
+      }
+    }
+    let systemLogGaps = [];
+    try {
+      const sysData = await Promise.resolve(systemLogs.getOrScan({ refresh: false }));
+      const rawGaps = (sysData && (sysData.outages || sysData.gaps)) || [];
+      systemLogGaps = rawGaps.filter((g) => {
+        const st = Number(g && g.started_at);
+        return Number.isFinite(st) && st >= fromTs && st <= toTs;
+      });
+    } catch {
+      systemLogGaps = [];
+    }
+    const html = buildIspEvidenceReport({
+      summary,
+      outages,
+      speedTests,
+      tracerouteHops,
+      tracerouteTarget: settings.traceroute_target || "1.1.1.1",
+      systemLogGaps,
+      fromTs,
+      toTs,
+      now,
+    });
     const dest = resolveExportDest("report");
     fs.writeFileSync(dest, html, "utf8");
     await shell.openPath(dest);
-    return { path: dest };
+    return { path: dest, outages: outages.length, speed_tests: speedTests.length, hops: tracerouteHops.length, system_gaps: systemLogGaps.length };
+  });
+  safeHandle("api:traceroute:history", (_e, params = {}) => {
+    const settings = db.getSettings();
+    const target = String((params && params.target) || settings.traceroute_target || "1.1.1.1").trim();
+    const now = Date.now() / 1000;
+    const fromTs = params && params.from != null ? Number(params.from) : now - 24 * 3600;
+    const toTs = params && params.to != null ? Number(params.to) : now;
+    const rows = db.listTracerouteHops({ target, fromTs, toTs, limit: 10000 });
+    const summary = summarizeHopHistory(rows);
+    return {
+      target,
+      status: tracerouteScheduler ? tracerouteScheduler.status() : { running: false, active: false, interval_min: 0, target },
+      runs: summary.runs,
+      hops: summary.hops,
+    };
+  });
+  safeHandle("api:traceroute:runNow", async (_e, params = {}) => {
+    if (!tracerouteScheduler) return { ok: false, error: "Traceroute scheduler unavailable" };
+    return tracerouteScheduler.runOnce({ target: params && params.target ? String(params.target) : undefined });
+  });
+  safeHandle("api:heartbeat:status", () => {
+    return heartbeatScheduler ? heartbeatScheduler.status() : { active: false, configured: false, interval_min: 0 };
+  });
+  safeHandle("api:heartbeat:test", async (_e, params = {}) => {
+    if (!heartbeatScheduler) return { ok: false, error: "Heartbeat scheduler unavailable" };
+    return heartbeatScheduler.sendNow({
+      url: params && params.url != null ? String(params.url) : undefined,
+      token: params && params.token != null ? String(params.token) : undefined,
+    });
   });
   function systemLogsForUi(params, refresh) {
     return Promise.resolve(systemLogs.getOrScan({ ...(params || {}), refresh })).then((data) => {
@@ -1229,11 +1331,15 @@ function boot() {
       },
     });
     speedtestScheduler = createSpeedtestScheduler({ db, monitor, speedtest, usageBridge, userDataPath: () => app.getPath("userData") });
+    tracerouteScheduler = createTracerouteScheduler({ db, monitor });
+    heartbeatScheduler = createHeartbeatScheduler({ db, monitor });
     registerIpc();
     createWindow();
     createTray();
     monitor.start();
     speedtestScheduler.startSpeedtestScheduler();
+    tracerouteScheduler.start();
+    heartbeatScheduler.start();
     hookCustomMonitors();
 
     // Flush any queued quiet-hours digests once quiet hours end, even if the
@@ -1292,6 +1398,8 @@ app.on("before-quit", () => {
   quitting = true;
   widget.destroy();
   if (speedtestScheduler) speedtestScheduler.stopSpeedtestScheduler();
+  if (tracerouteScheduler) tracerouteScheduler.stop();
+  if (heartbeatScheduler) heartbeatScheduler.stop();
   stopCustomMonitors();
   stopUsageRollupInterval();
   usageBridge.stop().catch(() => {});

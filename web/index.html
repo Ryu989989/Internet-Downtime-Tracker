@@ -19,23 +19,30 @@
       <h1>Internet Downtime Tracker</h1>
     </div>
     <div class="live" id="liveStatus">
-      <span class="pill pill-unknown has-tip" id="pillLan" data-tip="lan" tabindex="0">LAN -</span>
-      <span class="pill pill-unknown has-tip" id="pillWan" data-tip="wan" tabindex="0">WAN -</span>
-      <span class="pill pill-unknown has-tip" id="pillDns" data-tip="dns" tabindex="0">DNS -</span>
-      <span class="pill pill-unknown has-tip" id="pillHttp" data-tip="http" tabindex="0">HTTP -</span>
+      <span class="pill pill-unknown has-tip" id="pillLan" data-tip="lan" tabindex="0"><span class="pill-icon" aria-hidden="true"></span><span class="pill-text">LAN -</span></span>
+      <span class="pill pill-unknown has-tip" id="pillWan" data-tip="wan" tabindex="0"><span class="pill-icon" aria-hidden="true"></span><span class="pill-text">WAN -</span></span>
+      <span class="pill pill-unknown has-tip" id="pillDns" data-tip="dns" tabindex="0"><span class="pill-icon" aria-hidden="true"></span><span class="pill-text">DNS -</span></span>
+      <span class="pill pill-unknown has-tip" id="pillHttp" data-tip="http" tabindex="0"><span class="pill-icon" aria-hidden="true"></span><span class="pill-text">HTTP -</span></span>
       <span class="muted" id="metaLine"></span>
       <span class="sr-only" id="statusAnnouncement" aria-live="polite" aria-atomic="true"></span>
+    </div>
+    <div class="header-controls" aria-label="Display controls">
+      <div class="mode-toggle" id="uiModeToggle" role="group" aria-label="Interface mode">
+        <button type="button" class="mode-btn" data-ui-mode="simple" aria-pressed="false">Simple</button>
+        <button type="button" class="mode-btn active" data-ui-mode="advanced" aria-pressed="true">Advanced</button>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm theme-toggle" id="uiThemeToggle" aria-label="Switch color theme">Light</button>
     </div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Dashboard">
     <button type="button" class="tab active" data-tab="overview" role="tab" aria-selected="true" aria-controls="panel-overview" id="tab-overview" tabindex="0">Overview</button>
     <button type="button" class="tab" data-tab="history" role="tab" aria-selected="false" aria-controls="panel-history" id="tab-history" tabindex="-1">History</button>
-    <button type="button" class="tab" data-tab="patterns" role="tab" aria-selected="false" aria-controls="panel-patterns" id="tab-patterns" tabindex="-1">Patterns</button>
+    <button type="button" class="tab" data-tab="patterns" data-advanced-only="true" role="tab" aria-selected="false" aria-controls="panel-patterns" id="tab-patterns" tabindex="-1">Patterns</button>
     <button type="button" class="tab" data-tab="system-logs" role="tab" aria-selected="false" aria-controls="panel-system-logs" id="tab-system-logs" tabindex="-1">System logs</button>
     <button type="button" class="tab" data-tab="connections" role="tab" aria-selected="false" aria-controls="panel-connections" id="tab-connections" tabindex="-1">Network</button>
     <button type="button" class="tab" data-tab="speed" role="tab" aria-selected="false" aria-controls="panel-speed" id="tab-speed" tabindex="-1">Speed</button>
-    <button type="button" class="tab" data-tab="monitors" role="tab" aria-selected="false" aria-controls="panel-monitors" id="tab-monitors" tabindex="-1">Monitors</button>
+    <button type="button" class="tab" data-tab="monitors" data-advanced-only="true" role="tab" aria-selected="false" aria-controls="panel-monitors" id="tab-monitors" tabindex="-1">Monitors</button>
     <button type="button" class="tab" data-tab="settings" role="tab" aria-selected="false" aria-controls="panel-settings" id="tab-settings" tabindex="-1">Settings</button>
   </nav>
 
@@ -244,7 +251,7 @@
             <span class="muted" id="timelineMeta"></span>
             <div class="export-actions" id="exportActions">
               <button type="button" class="btn btn-secondary" id="exportCsvBtn">Export CSV</button>
-              <button type="button" class="btn btn-secondary" id="exportReportBtn">Open report</button>
+              <button type="button" class="btn btn-primary" id="exportReportBtn">ISP Evidence Report (PDF)</button>
               <span class="muted" id="evidenceMsg" aria-live="polite"></span>
             </div>
           </div>
@@ -310,7 +317,10 @@
           <h2>Probe latency (6h)</h2>
           <div class="chart-box chart-box-sm">
             <canvas id="latencyChart" aria-label="Probe latency for the last 6 hours"></canvas>
-            <p class="chart-empty muted" id="latencyEmpty" hidden>No latency samples yet. Waiting for successful LAN probes.</p>
+            <p class="chart-empty muted" id="latencyEmpty" hidden>
+              No latency samples yet. Waiting for successful LAN probes.
+              <button type="button" class="btn btn-secondary btn-sm empty-action-btn" data-goto-tab="settings">Check probe settings</button>
+            </p>
           </div>
         </div>
       </div>
@@ -377,6 +387,7 @@
         </label>
         <button type="submit" class="btn">Apply</button>
         <button type="button" class="btn btn-secondary" id="historyReset">Last 7 days</button>
+        <button type="button" class="btn btn-primary" id="historyExportReportBtn">ISP Evidence Report</button>
         <span class="muted" id="historyMeta" aria-live="polite"></span>
         <span class="sr-only" id="notesLive" aria-live="polite"></span>
       </form>
@@ -501,11 +512,12 @@
     <section id="panel-connections" class="panel" role="tabpanel" aria-labelledby="tab-connections" hidden>
       <div class="conn-seg" role="group" aria-label="Network view">
         <button type="button" class="seg-btn active" id="connViewDevices" data-conn-view="devices">Devices</button>
-        <button type="button" class="seg-btn" id="connViewConnections" data-conn-view="connections">Connections</button>
-        <button type="button" class="seg-btn" id="connViewUsage" data-conn-view="usage">Usage</button>
-        <button type="button" class="seg-btn" id="connViewTopology" data-conn-view="topology">Topology</button>
-        <button type="button" class="seg-btn" id="connViewSniffer" data-conn-view="sniffer">Sniffer</button>
-        <button type="button" class="seg-btn" id="connViewScan" data-conn-view="scan">Scan</button>
+        <button type="button" class="seg-btn" id="connViewConnections" data-conn-view="connections" data-advanced-only="true">Connections</button>
+        <button type="button" class="seg-btn" id="connViewUsage" data-conn-view="usage" data-advanced-only="true">Usage</button>
+        <button type="button" class="seg-btn" id="connViewTopology" data-conn-view="topology" data-advanced-only="true">Topology</button>
+        <button type="button" class="seg-btn" id="connViewTraceroute" data-conn-view="traceroute" data-advanced-only="true">Traceroute</button>
+        <button type="button" class="seg-btn" id="connViewSniffer" data-conn-view="sniffer" data-advanced-only="true">Sniffer</button>
+        <button type="button" class="seg-btn" id="connViewScan" data-conn-view="scan" data-advanced-only="true">Scan</button>
       </div>
       <p class="panel-lead muted" id="networkPanelLead">
         Devices: passive neighbor cache (not a complete map). Connections: live TCP/UDP. Usage/Sniffer: elevation where noted. Topology: SNMP. Scan: private IPs only; CVE advisory/stale.
@@ -642,7 +654,10 @@
           <h2>Usage trend (24h)</h2>
           <div class="chart-box chart-box-sm">
             <canvas id="usageTrendChart" aria-label="Per-app usage trend for the last 24 hours"></canvas>
-            <p class="chart-empty muted" id="usageTrendEmpty" hidden>No usage history yet.</p>
+            <p class="chart-empty muted" id="usageTrendEmpty" hidden>
+              No usage history yet.
+              <button type="button" class="btn btn-secondary btn-sm empty-action-btn" data-goto-tab="settings" data-settings-goto="network">Enable usage monitoring</button>
+            </p>
           </div>
         </div>
         <p class="muted">History buckets accumulate while elevated monitoring runs. Clear removes stored hourly/daily totals.</p>
@@ -707,6 +722,55 @@
               <th class="has-tip" tabindex="0" data-tip="sniff-proc">Process</th>
             </tr></thead>
             <tbody id="sniffBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tracerouteView" hidden>
+        <p class="muted">
+          Continuous per-hop traceroute history. Configure an interval in Settings &gt; Probing &amp; Traceroute or run a sample now to track upstream hop latency and packet loss.
+        </p>
+        <div class="filters conn-toolbar">
+          <label>Target
+            <input type="text" id="traceTargetInput" placeholder="1.1.1.1" maxlength="120" autocomplete="off" />
+          </label>
+          <label>Window
+            <select id="traceRangeSelect">
+              <option value="6">Last 6h</option>
+              <option value="24" selected>Last 24h</option>
+              <option value="168">Last 7d</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-primary" id="traceRunNowBtn">Run traceroute now</button>
+          <button type="button" class="btn btn-secondary" id="traceRefreshBtn">Refresh</button>
+          <button type="button" class="btn btn-secondary" data-goto-tab="settings" data-settings-goto="probing">Schedule settings</button>
+          <span class="muted" id="traceMeta" aria-live="polite"></span>
+        </div>
+        <div class="chart-wrap">
+          <h2>Per-hop latency timeline</h2>
+          <div class="chart-box">
+            <canvas id="traceChart" aria-label="Per-hop traceroute latency timeline"></canvas>
+            <div class="chart-empty muted" id="traceChartEmpty" hidden>
+              <p>No traceroute history recorded yet.</p>
+              <button type="button" class="btn btn-primary btn-sm empty-action-btn" id="traceEmptyRunBtn">Run first traceroute</button>
+            </div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption class="sr-only">Per-hop traceroute summary</caption>
+            <thead>
+              <tr>
+                <th scope="col">Hop</th>
+                <th scope="col">IP</th>
+                <th scope="col">Samples</th>
+                <th scope="col">Loss %</th>
+                <th scope="col">Avg</th>
+                <th scope="col">Min / Max</th>
+                <th scope="col">Last</th>
+              </tr>
+            </thead>
+            <tbody id="traceHopsBody"></tbody>
           </table>
         </div>
       </div>
@@ -794,7 +858,10 @@
         <h2>Throughput trend</h2>
         <div class="chart-box">
           <canvas id="speedTrendChart" aria-label="Download and upload speed trend"></canvas>
-          <p class="chart-empty muted" id="speedTrendEmpty" hidden>No speed tests yet. Run a test to build history.</p>
+          <div class="chart-empty muted" id="speedTrendEmpty" hidden>
+            <p>No speed tests yet. Run a test to build history.</p>
+            <button type="button" class="btn btn-primary btn-sm empty-action-btn" data-trigger-click="speedRunBtn">Run speed test now</button>
+          </div>
         </div>
       </div>
       <div class="table-wrap">
@@ -841,14 +908,42 @@
         <h2>Monitor history</h2>
         <div class="chart-box">
           <canvas id="monitorChart" aria-label="Custom monitor latency history"></canvas>
-          <p class="chart-empty muted" id="monitorChartEmpty" hidden>Select a monitor to view history.</p>
+          <div class="chart-empty muted" id="monitorChartEmpty" hidden>
+            <p>Select a monitor to view history.</p>
+            <button type="button" class="btn btn-secondary btn-sm empty-action-btn" data-goto-tab="settings" data-settings-goto="probing">Configure custom monitors</button>
+          </div>
         </div>
       </div>
     </section>
 
     <section id="panel-settings" class="panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <div class="settings-layout">
+        <nav class="settings-nav" id="settingsNav" aria-label="Settings categories">
+          <button type="button" class="settings-nav-btn active" data-settings-cat="general" aria-current="page">General &amp; Appearance</button>
+          <button type="button" class="settings-nav-btn" data-settings-cat="probing">Probing &amp; Traceroute</button>
+          <button type="button" class="settings-nav-btn" data-settings-cat="network">Network &amp; Usage</button>
+          <button type="button" class="settings-nav-btn" data-settings-cat="router">Router Poll</button>
+          <button type="button" class="settings-nav-btn" data-settings-cat="notifications">Notifications &amp; Heartbeat</button>
+          <button type="button" class="settings-nav-btn" data-settings-cat="integrations">Metrics &amp; API</button>
+        </nav>
+        <div class="settings-panes">
       <form id="settingsForm" class="settings-form settings-panel">
-        <fieldset>
+        <fieldset data-settings-cat="general" class="settings-cat-active">
+          <legend>Appearance &amp; Mode</legend>
+          <label>Interface mode
+            <select name="ui_mode" id="settingsUiMode">
+              <option value="simple">Simple (Overview, History, System logs, Devices, Speed)</option>
+              <option value="advanced">Advanced (all tabs and network tools)</option>
+            </select>
+          </label>
+          <label>Color theme
+            <select name="ui_theme" id="settingsUiTheme">
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+        </fieldset>
+        <fieldset data-settings-cat="general" class="settings-cat-active">
           <legend>Monitoring</legend>
           <label>Poll interval (s)
             <input type="number" name="poll_interval_s" min="2" max="120" step="1" />
@@ -890,7 +985,7 @@
             Off: minimize stays on the taskbar; closing the window quits the app.
           </p>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="general" class="settings-cat-active">
           <legend>Desktop widget</legend>
           <label class="check">
             <input type="checkbox" name="widget_enabled" />
@@ -944,7 +1039,7 @@
             <span class="check-text">Quiet hours badge</span>
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="network">
           <legend>Connections &amp; Usage</legend>
           <label class="check has-tip" data-tip="set-connections">
             <input type="checkbox" name="connections_enabled" />
@@ -972,7 +1067,7 @@
             Master toggle for blocking apps by exe path. Off by default — block actions stay disabled until enabled.
           </p>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="network">
           <legend>LAN Devices &amp; Topology</legend>
           <label class="check has-tip" data-tip="set-lan-devices">
             <input type="checkbox" name="lan_devices_enabled" />
@@ -993,7 +1088,7 @@
             <input type="text" name="snmp_targets" maxlength="500" placeholder="192.168.1.1" autocomplete="off" />
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="router">
           <legend>Router poll</legend>
           <label class="check has-tip" data-tip="set-router-poll">
             <input type="checkbox" name="router_poll_enabled" />
@@ -1045,7 +1140,7 @@
             <input type="text" name="wifi_alerts_macs" maxlength="2000" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off" />
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="network">
           <legend>Sniffer &amp; Discovery</legend>
           <label class="check has-tip" data-tip="set-sniffer">
             <input type="checkbox" name="sniffer_enabled" />
@@ -1063,7 +1158,7 @@
             <input type="number" name="lan_discovery_interval_min" min="5" max="1440" step="1" />
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="notifications">
           <legend>Notify / Router webhooks</legend>
           <label class="wide">Notify webhook URLs (JSON array of https URLs)
             <textarea name="notify_webhooks_json" rows="2" maxlength="8000" placeholder='["https://…"]'></textarea>
@@ -1082,7 +1177,7 @@
             <span class="check-text">Auto router notify on new unknown device</span>
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="integrations">
           <legend>Metrics &amp; localhost API</legend>
           <label class="check">
             <input type="checkbox" name="influx_enabled" />
@@ -1123,7 +1218,7 @@
           </label>
           <p class="field-hint">Metrics/API never bind 0.0.0.0. Grafana/ES stay external — not embedded.</p>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="network">
           <legend>Usage caps &amp; alerts</legend>
           <p class="field-hint" id="usageCapsHint">
             Stored as <code>usage_caps_json</code> / <code>usage_alerts_json</code>. Leave blank to disable. Values are MiB (1024² bytes). Auto-block also needs Network control on.
@@ -1157,7 +1252,7 @@
             <input type="number" name="usage_alert_app_daily_mib" id="usageAlertAppDailyMib" min="0" max="1048576" step="1" placeholder="optional" />
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="probing">
           <legend>Probe targets</legend>
           <label class="wide">WAN TCP targets (host:port, comma-separated)
             <input type="text" name="wan_targets" placeholder="1.1.1.1:443,8.8.8.8:53" />
@@ -1169,8 +1264,8 @@
             <input type="url" name="http_url" placeholder="http://connectivitycheck.gstatic.com/generate_204" />
           </label>
         </fieldset>
-        <fieldset>
-          <legend>Speed &amp; auto traceroute</legend>
+        <fieldset data-settings-cat="probing">
+          <legend>Speed &amp; traceroute</legend>
           <label class="has-tip" data-tip="set-speedtest-interval">Auto speed test interval (min, 0 = off)
             <input type="number" name="speedtest_interval_min" min="0" max="10080" step="1" value="0" />
           </label>
@@ -1178,8 +1273,18 @@
             <input type="checkbox" name="auto_traceroute_on_outage" />
             <span class="check-text">Capture traceroute on WAN/DNS outage</span>
           </label>
+          <label>Continuous traceroute interval (min, 0 = off)
+            <input type="number" name="traceroute_interval_min" min="0" max="1440" step="1" value="0" />
+          </label>
+          <label>Continuous traceroute target
+            <input type="text" name="traceroute_target" placeholder="1.1.1.1" maxlength="120" />
+          </label>
+          <label>Traceroute history retention (days)
+            <input type="number" name="traceroute_retention_days" min="1" max="365" step="1" value="14" />
+          </label>
+          <p class="field-hint">Runs periodic per-hop traceroutes (for example every 5 min) and stores hop latency/loss in SQLite for Network &gt; Traceroute and History WAN correlation.</p>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="probing">
           <legend>Degradation detection</legend>
           <label class="has-tip" data-tip="set-degradation-loss">Loss threshold % (0 = off)
             <input type="number" name="degradation_loss_pct" min="0" max="100" step="1" value="0" />
@@ -1191,7 +1296,7 @@
             <input type="number" name="degradation_jitter_ms" min="0" max="30000" step="1" value="0" />
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="notifications">
           <legend>Native notifications</legend>
           <label class="wide">Telegram bot token
             <input type="password" name="telegram_bot_token" maxlength="256" autocomplete="off" />
@@ -1224,19 +1329,38 @@
             <input type="email" name="email_to" maxlength="256" autocomplete="off" />
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset data-settings-cat="notifications">
+          <legend>External heartbeat (dead-man switch)</legend>
+          <label class="wide">Heartbeat check-in URL (https://...)
+            <input type="url" name="heartbeat_url" placeholder="https://idt-heartbeat.example.workers.dev/checkin" maxlength="512" autocomplete="off" />
+          </label>
+          <label>Heartbeat interval (min, 0 = off)
+            <input type="number" name="heartbeat_interval_min" min="0" max="1440" step="1" value="0" />
+          </label>
+          <label class="wide">Bearer token (optional)
+            <input type="password" name="heartbeat_token" maxlength="256" autocomplete="off" />
+          </label>
+          <div class="settings-actions">
+            <button type="button" class="btn btn-secondary" id="heartbeatTestBtn">Send test heartbeat</button>
+            <span class="muted" id="heartbeatTestMsg" aria-live="polite"></span>
+          </div>
+          <p class="field-hint">Periodically POSTs a compact status payload to your external receiver so total local power or internet outages are detected externally. See docs/external-heartbeat-worker.md.</p>
+        </fieldset>
+        <fieldset data-settings-cat="probing">
           <legend>Custom monitors</legend>
           <label class="wide">Monitors JSON
             <textarea name="monitors_json" rows="4" maxlength="8000" placeholder='[{"id":"gw","name":"Gateway","type":"ping","host":"192.168.1.1","interval_s":30}]'></textarea>
           </label>
           <p class="field-hint">JSON array of { id, name, type: tcp|http|ping, host, port (tcp only), url (http only), interval_s }. Targets are validated against SSRF guards.</p>
         </fieldset>
-        <div class="settings-actions">
+        <div class="settings-actions settings-save-bar">
           <button type="submit" class="btn btn-primary">Save</button>
           <span class="muted" id="settingsMsg" aria-live="polite"></span>
         </div>
       </form>
       <p class="hint">Dashboard runs inside the app (no localhost port). DNS/HTTP checks run only when LAN+WAN are up, and are skipped while paused or during a speed test.</p>
+        </div>
+      </div>
     </section>
   </main>
   <dialog id="routerActionConfirm" class="confirm-dialog">

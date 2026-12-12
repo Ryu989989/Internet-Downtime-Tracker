@@ -14,6 +14,14 @@ const { spawn, execFileSync } = require("child_process");
 const PIPE_PREFIX = "IdtUsageHelper";
 const CONNECT_ATTEMPTS = 25;
 const CONNECT_GAP_MS = 400;
+const HELPER_RS_RELEASE = path.join(
+  "helper",
+  "idt-helper-rs",
+  "target",
+  "release",
+  "idt-helper-rs.exe"
+);
+const HELPER_RS_PUBLISH = path.join("helper", "idt-helper-rs", "publish", "idt-helper-rs.exe");
 const HELPER_REL = path.join(
   "helper",
   "IdtUsageHelper",
@@ -51,26 +59,47 @@ function isInsideAsar(filePath) {
 }
 
 /**
- * Prefer extraResources (packaged) over project publish (dev).
+ * Prefer the native Rust helper (`idt-helper-rs.exe`) when present,
+ * falling back to the .NET `IdtUsageHelper.exe`. Within each runtime,
+ * prefer packaged extraResources over dev/publish outputs.
  * Never return an asar path — Windows cannot execute from asar.
  */
-function resolveHelperExe() {
+function resolveHelperExe(opts = {}) {
+  const resourcesPath =
+    opts.resourcesPath !== undefined ? opts.resourcesPath : process.resourcesPath;
+  const rootDir = opts.rootDir || projectRoot();
+  const exists = typeof opts.existsSync === "function" ? opts.existsSync : fs.existsSync;
+
   const candidates = [];
-  if (process.resourcesPath) {
-    candidates.push(path.join(process.resourcesPath, "helper", "IdtUsageHelper.exe"));
+  if (resourcesPath) {
+    candidates.push(path.join(resourcesPath, "helper", "idt-helper-rs.exe"));
   }
   candidates.push(
-    path.join(projectRoot(), HELPER_PUBLISH),
-    path.join(projectRoot(), HELPER_REL)
+    path.join(rootDir, HELPER_RS_PUBLISH),
+    path.join(rootDir, HELPER_RS_RELEASE)
+  );
+  if (resourcesPath) {
+    candidates.push(path.join(resourcesPath, "helper", "IdtUsageHelper.exe"));
+  }
+  candidates.push(
+    path.join(rootDir, HELPER_PUBLISH),
+    path.join(rootDir, HELPER_REL)
   );
   for (const c of candidates) {
     try {
-      if (c && !isInsideAsar(c) && fs.existsSync(c)) return c;
+      if (c && !isInsideAsar(c) && exists(c)) return c;
     } catch {
       /* ignore */
     }
   }
   return null;
+}
+
+function helperRuntimeForPath(exePath) {
+  if (!exePath) return null;
+  const base = path.basename(String(exePath)).toLowerCase();
+  if (base.includes("idt-helper-rs")) return "rust";
+  return "dotnet";
 }
 
 /** Best-effort: is this Electron process already elevated (High IL / admin)? */
@@ -166,15 +195,17 @@ function formatConnectError(err, pipeName, exitInfo) {
 }
 
 function snapshotStatus() {
+  const exe = resolveHelperExe();
   return {
-    available: !!resolveHelperExe(),
+    available: !!exe,
     connected: !!(state.socket && !state.socket.destroyed),
     elevated: state.elevated,
     starting: state.starting,
     suppress: state.suppress,
     last_error: state.lastError,
     last_live: state.lastLive,
-    helper_path: resolveHelperExe(),
+    helper_path: exe,
+    helper_runtime: helperRuntimeForPath(exe),
   };
 }
 
@@ -541,6 +572,9 @@ module.exports = {
   blockExe,
   unblockExe,
   resolveHelperExe,
+  helperRuntimeForPath,
+  HELPER_RS_RELEASE,
+  HELPER_RS_PUBLISH,
   isProcessElevated,
   isInsideAsar,
   ensureToken,

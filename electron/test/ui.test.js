@@ -133,4 +133,53 @@ describe("UI hardening", () => {
     assert.doesNotMatch(html, /<script[^>]+src=["']https?:/i);
     assert.match(html, /<script[^>]+src="widget\.js"/);
   });
+
+  it("exposes Simple/Advanced mode toggle, two-pane Settings, light theme, pill icons, and actionable empty states", () => {
+    const html = fs.readFileSync(path.join(repoRoot, "web", "index.html"), "utf8");
+    const css = fs.readFileSync(path.join(repoRoot, "web", "styles.css"), "utf8");
+    const js = fs.readFileSync(path.join(repoRoot, "web", "app.js"), "utf8");
+
+    // Simple / Advanced mode
+    assert.match(html, /id="uiModeToggle"/);
+    assert.match(html, /id="tab-patterns"[^>]*data-advanced-only="true"|data-advanced-only="true"[^>]*id="tab-patterns"/);
+    assert.match(html, /id="tab-monitors"[^>]*data-advanced-only="true"|data-advanced-only="true"[^>]*id="tab-monitors"/);
+    assert.match(html, /id="connViewTraceroute"[^>]*data-advanced-only="true"/);
+    assert.match(css, /\[data-ui-mode="simple"\]\s+\[data-advanced-only="true"\]/);
+    assert.match(js, /function applyUiMode/);
+
+    // Two-pane Settings
+    assert.match(html, /id="settingsNav"/);
+    assert.match(html, /class="settings-layout"/);
+    assert.match(html, /data-settings-cat="general"/);
+    assert.match(html, /data-settings-cat="probing"/);
+    assert.match(html, /data-settings-cat="notifications"/);
+    assert.match(css, /\.settings-layout/);
+    assert.match(js, /function setSettingsCategory/);
+
+    // Light theme
+    assert.match(html, /id="uiThemeToggle"/);
+    assert.match(html, /name="ui_theme"/);
+    assert.match(css, /:root\[data-theme="light"\]/);
+    assert.match(js, /function applyUiTheme/);
+
+    // Status pills shape + icon encoding
+    assert.match(html, /id="pillLan"[^>]*><span class="pill-icon"/);
+    assert.match(js, /const PILL_ICONS =/);
+    assert.match(js, /function renderPillContent/);
+    assert.match(css, /\.pill-icon/);
+
+    // Actionable empty states
+    assert.match(html, /id="traceEmptyRunBtn"/);
+    assert.match(html, /data-trigger-click="speedRunBtn"/);
+    assert.match(js, /empty-state-actions/);
+
+    // Traceroute sub-view, History hop correlation, ISP evidence report, Heartbeat
+    assert.match(html, /id="tracerouteView"/);
+    assert.match(html, /id="traceChart"/);
+    assert.match(html, /id="historyExportReportBtn"/);
+    assert.match(html, /name="heartbeat_url"/);
+    assert.match(html, /id="heartbeatTestBtn"/);
+    assert.match(js, /function refreshTraceroutePanel/);
+    assert.match(js, /hop-corr-badge/);
+  });
 });

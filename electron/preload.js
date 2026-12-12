@@ -55,6 +55,10 @@ contextBridge.exposeInMainWorld("idt", {
   lanWifiHistory: (params) => ipcRenderer.invoke("api:lan:wifi:history", params || {}),
   lanWifiNearby: () => ipcRenderer.invoke("api:lan:wifi:nearby"),
   lanRouterHealth: () => ipcRenderer.invoke("api:lan:router:health"),
+  tracerouteHistory: (params) => ipcRenderer.invoke("api:traceroute:history", params || {}),
+  tracerouteRunNow: (params) => ipcRenderer.invoke("api:traceroute:runNow", params || {}),
+  heartbeatStatus: () => ipcRenderer.invoke("api:heartbeat:status"),
+  heartbeatTest: (params) => ipcRenderer.invoke("api:heartbeat:test", params || {}),
   onStatusUpdate: (cb) => {
     const handler = (_event, data) => {
       try {
