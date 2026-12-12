@@ -33,6 +33,9 @@
   --bg-top: #0d151d;
   --header-bg: rgba(12, 18, 24, 0.9);
   --tabs-bg: rgba(12, 18, 24, 0.76);
+  --primary-btn-text: #09121a;
+  --primary-btn-hover: #91bee2;
+  --secondary-btn-hover: #2a3a49;
 }
 
 :root[data-theme="light"] {
@@ -55,6 +58,9 @@
   --blue: #1864ab;
   --focus-ring: #0969da;
   --tooltip-bg: #1b232c;
+  --primary-btn-text: #ffffff;
+  --primary-btn-hover: #134e87;
+  --secondary-btn-hover: #d5dde6;
 }
 
 *,
@@ -1447,11 +1453,12 @@ button.btn:disabled {
 button.btn-primary {
   background: var(--blue);
   border-color: var(--blue);
-  color: #09121a;
+  color: var(--primary-btn-text);
 }
 
 button.btn-primary:hover {
-  background: #91bee2;
+  background: var(--primary-btn-hover);
+  border-color: var(--primary-btn-hover);
 }
 
 button.btn-secondary {
@@ -1461,7 +1468,7 @@ button.btn-secondary {
 }
 
 button.btn-secondary:hover {
-  background: #2a3a49;
+  background: var(--secondary-btn-hover);
   border-color: var(--blue);
 }
 

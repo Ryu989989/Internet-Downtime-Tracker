@@ -1392,7 +1392,8 @@ function buildSpeedTrendChart(tests) {
   const wrap = ctx.closest(".chart-wrap");
   if (wrap) wrap.classList.toggle("is-empty", !has);
   if (empty) {
-    empty.textContent = "No speed tests yet. Run a test to build history.";
+    const msg = empty.querySelector("p");
+    if (msg) msg.textContent = "No speed tests yet. Run a test to build history.";
     empty.hidden = has;
     empty.setAttribute("aria-hidden", has ? "true" : "false");
   }
@@ -1487,7 +1488,8 @@ function ensureSpeedTrend(tests) {
   const wrap = ctx.closest(".chart-wrap");
   if (wrap) wrap.classList.toggle("is-empty", !has);
   if (empty) {
-    empty.textContent = "No speed tests yet. Run a test to build history.";
+    const msg = empty.querySelector("p");
+    if (msg) msg.textContent = "No speed tests yet. Run a test to build history.";
     empty.hidden = has;
     empty.setAttribute("aria-hidden", has ? "true" : "false");
   }
@@ -2720,6 +2722,8 @@ async function refreshTraceroutePanel() {
             tension: 0.2,
           };
         });
+        const tickColor = cssVar("--text", "#edf3f8");
+        const gridColor = cssVar("--border", "#2c3a4a");
         traceChartInst = new Chart(canvas.getContext("2d"), {
           type: "line",
           data: { labels, datasets },
@@ -2728,12 +2732,18 @@ async function refreshTraceroutePanel() {
             maintainAspectRatio: false,
             interaction: { mode: "index", intersect: false },
             plugins: {
-              legend: { display: true, position: "bottom" },
+              legend: { display: true, position: "bottom", labels: { color: tickColor } },
             },
             scales: {
+              x: {
+                ticks: { color: tickColor },
+                grid: { color: gridColor },
+              },
               y: {
                 beginAtZero: true,
-                title: { display: true, text: "RTT (ms)" },
+                ticks: { color: tickColor },
+                grid: { color: gridColor },
+                title: { display: true, text: "RTT (ms)", color: tickColor },
               },
             },
           },
@@ -5075,7 +5085,8 @@ async function refreshSpeed() {
     }
     if (trendWrap) trendWrap.classList.add("is-empty");
     if (trendEmpty) {
-      trendEmpty.textContent = "Could not load throughput trend.";
+      const msg = trendEmpty.querySelector("p");
+      if (msg) msg.textContent = "Could not load throughput trend.";
       trendEmpty.hidden = false;
       trendEmpty.setAttribute("aria-hidden", "false");
     }
@@ -6063,6 +6074,22 @@ function applyUiTheme(theme) {
   if (sel) sel.value = normalized;
   if (typeof Chart !== "undefined") {
     applyChartDefaults();
+    const tickColor = cssVar("--text", "#edf3f8");
+    const gridColor = cssVar("--border", "#2c3a4a");
+    for (const c of [traceChartInst, sparkChart, latencyChart, hourChart, dowChart, speedTrendChart]) {
+      if (!c) continue;
+      if (c.options?.plugins?.legend?.labels) c.options.plugins.legend.labels.color = tickColor;
+      if (c.options?.scales?.x) {
+        if (c.options.scales.x.ticks) c.options.scales.x.ticks.color = tickColor;
+        if (c.options.scales.x.grid) c.options.scales.x.grid.color = gridColor;
+      }
+      if (c.options?.scales?.y) {
+        if (c.options.scales.y.ticks) c.options.scales.y.ticks.color = tickColor;
+        if (c.options.scales.y.grid) c.options.scales.y.grid.color = gridColor;
+        if (c.options.scales.y.title) c.options.scales.y.title.color = tickColor;
+      }
+      try { c.update("none"); } catch (_) { /* ignore */ }
+    }
   }
 }
 
